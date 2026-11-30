@@ -1,0 +1,252 @@
+"""Pipeline: Chrome profile → thu thập bạn bè → làm giàu → chấm điểm → báo cáo.
+
+Chạy thực tế:
+    python -m ffi.pipeline --chrome-copy "<bản sao profile>" --url <profile> --enrich 40
+
+Không in giá trị cookies. Mọi bước ghi lại nguồn và thời điểm.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+if str(ROOT.parent / "facebook-friends-demo") not in sys.path:
+    sys.path.insert(0, str(ROOT.parent / "facebook-friends-demo"))
+
+from collectors import chrome_profile, friends_collector, profile_signals  # noqa: E402
+from services import scoring  # noqa: E402
+
+DEFAULT_CRITERIA = {
+    "name": "Đối tác bán lẻ túi xách – phụ kiện",
+    "keywords": ["túi", "xách", "ví", "phụ kiện", "fashion", "thời trang", "bán buôn"],
+    "categories": ["retail", "bán lẻ", "thời trang"],
+    "partnership_terms": ["hợp tác", "đối tác", "bán buôn", "sỉ", "wholesale"],
+    "need_terms": ["cần tìm", "tìm đối tác", "cần nhập", "tìm nguồn"],
+}
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def export_csv(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fields = ["id", "name", "profile_url", "friends_count", "followers_count", "mutual_labels",
+              "headline", "work", "city", "reach_tier", "reach_label",
+              "reach_score", "network_score", "interaction_score", "signal_coverage",
+              "observability", "observability_label",
+              "dq_score", "bf_score", "bf_coverage", "classification", "reason", "locked"]
+    with path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            safe = {}
+            for key in fields:
+                value = row.get(key, "")
+                if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+                    value = "'" + value
+                safe[key] = value
+            writer.writerow(safe)
+
+
+def run(chrome_copy: str, profile_url: str, limit: int, enrich_limit: int,
+        out_dir: Path, criteria: dict | None = None, headless: bool = False,
+        on_event: Callable[[str, dict], None] | None = None,
+        target_override: int | None = None,
+        control=None) -> dict:
+    """Chạy toàn bộ pipeline.
+
+    ``on_event(kind, payload)`` phát tiến trình ngay khi có dữ liệu:
+    - ``("status", {"message": str})``
+    - ``("friend", {"id", "name", "index", "total_hint"})``
+    - ``("enrich", {"index", "total", "name", "friends", "followers", "locked"})``
+    - ``("phase", {"name": str, "percent": int})``
+    """
+    def emit(kind: str, payload: dict) -> None:
+        if on_event:
+            try:
+                on_event(kind, payload)
+            except Exception:
+                pass
+
+    criteria = criteria or DEFAULT_CRITERIA
+    state = chrome_profile.storage_state(Path(chrome_copy))
+    health = chrome_profile.summarize(Path(chrome_copy))
+    if not health.get("has_login"):
+        raise RuntimeError("Bản sao profile không có cookies đăng nhập Facebook (c_user/xs).")
+
+    emit("phase", {"name": "Đang thu thập danh sách bạn bè", "percent": 5})
+
+    def friend_found(record: dict, index: int) -> None:
+        emit("friend", {"id": record.get("id", ""), "name": record.get("name", ""),
+                        "index": index, "total_hint": limit})
+
+    collected = friends_collector.collect_friends(
+        profile_url, state, limit=limit, headless=headless,
+        on_found=friend_found,
+        on_status=lambda message: emit("status", {"message": message}),
+        on_total=lambda total: emit("total", {"displayed_total": total}),
+        target_override=target_override,
+        control=control,
+    )
+    records = collected["records"]
+    meta = collected["metadata"]
+    if control is not None and control.is_stopped:
+        emit("status", {"message": "Người dùng đã dừng — tạo báo cáo từ dữ liệu đã thu"})
+    if meta.get("displayed_total"):
+        emit("status", {"message":
+                        f"Facebook hiển thị {meta['displayed_total']} bạn bè; "
+                        f"đã lấy {len(records)} hồ sơ",
+                        "displayed_total": meta["displayed_total"]})
+    emit("phase", {"name": f"Đã có {len(records)} hồ sơ — chuẩn bị đọc chỉ số", "percent": 45})
+
+    loaded = []
+    if enrich_limit:
+        pairs = [(r["id"], r["link"]) for r in records[:enrich_limit]]
+        total = min(enrich_limit, len(pairs))
+
+        def enriched(row: dict, index: int) -> None:
+            emit("enrich", {
+                "index": index, "total": total,
+                "name": next((r["name"] for r in records if r["id"] == row.get("id")), row.get("id", "")),
+                "friends": row.get("friends_count"),
+                "followers": row.get("followers_count"),
+                "locked": bool(row.get("locked")),
+            })
+            percent = 45 + int(45 * index / max(total, 1))
+            emit("phase", {"name": f"Đọc chỉ số {index}/{total}", "percent": percent})
+
+        enriched_rows = profile_signals.enrich(
+            pairs, state, limit=enrich_limit, headless=headless,
+            on_found=enriched,
+            on_status=lambda message: emit("status", {"message": message}),
+            control=control,
+        )
+        by_id = {item["id"]: item for item in enriched_rows}
+        for record in records:
+            loaded.append({**record, "signals": by_id.get(record["id"], {})})
+    else:
+        loaded = [{**r, "signals": {}} for r in records]
+
+    emit("phase", {"name": "Đang chấm điểm và tạo báo cáo", "percent": 92})
+
+    results = []
+    for item in loaded:
+        signals = item.get("signals") or {}
+        record = {
+            "id": item["id"], "display_name": item["name"],
+            "profile_url": item["link"],
+            "business_category": " · ".join(signals.get("work") or []),
+            # Chỉ headline và công việc là bằng chứng nghiệp vụ; học vấn/thành phố
+            # vẫn dùng cho chất lượng dữ liệu nhưng không tạo Business Fit.
+            "business_description": " · ".join(part for part in (
+                signals.get("headline"), " · ".join(signals.get("work") or [])) if part),
+            "tagline": signals.get("city") or "",
+            "education_text": " · ".join(signals.get("education") or []),
+            "applicable_fields": {"display_name", "profile_url", "business_category", "business_description"},
+        }
+        analysis = scoring.analyze(record, criteria, source_reliability=70, signals=signals)
+        results.append({
+            "id": item["id"], "name": item["name"], "profile_url": item["link"],
+            "friends_count": signals.get("friends_count"),
+            "followers_count": signals.get("followers_count"),
+            "mutual_labels": signals.get("mutual_friend_labels"),
+            "headline": signals.get("headline") or "",
+            "work": " · ".join(signals.get("work") or []),
+            "city": signals.get("city") or "",
+            "locked": bool(signals.get("locked")),
+            "reach_score": analysis.signals["reach_score"],
+            "reach_tier": analysis.reach_tier,
+            "reach_label": analysis.reach_label,
+            "network_score": analysis.signals["network_score"],
+            "interaction_score": analysis.signals["interaction_score"],
+            "signal_coverage": analysis.signals["signal_coverage"],
+            "observability": analysis.observability,
+            "observability_label": analysis.observability_label,
+            "dq_score": analysis.dq_score, "bf_score": analysis.bf_score,
+            "bf_coverage": analysis.coverage, "classification": analysis.label,
+            "reason": analysis.reason, "scoring_version": scoring.SCORING_VERSION,
+        })
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    report = {
+        "metadata": {**meta, "generated_at": now(), "health": health,
+                     "criteria": criteria, "enriched": min(enrich_limit, len(records)),
+                     "scoring_version": scoring.SCORING_VERSION},
+        "summary": summarize(results),
+        "results": results,
+        "errors": [],  # enrich failures are stored per-row in the raw JSON when present
+    }
+    report["summary"]["displayed_total"] = meta.get("displayed_total")
+    report["summary"]["complete"] = meta.get("complete", False)
+    report["summary"]["missing"] = meta.get("missing")
+    json_path = out_dir / f"ffi-report-{stamp}.json"
+    csv_path = out_dir / f"ffi-report-{stamp}.csv"
+    json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    export_csv(csv_path, results)
+    emit("phase", {"name": "Đã lưu báo cáo", "percent": 100})
+    return {"summary": report["summary"], "json": str(json_path), "csv": str(csv_path)}
+
+
+def summarize(results: list[dict]) -> dict:
+    from collections import Counter
+
+    labels = Counter(r["classification"] for r in results)
+    reach = Counter(r["reach_tier"] for r in results)
+    obs = Counter(r["observability"] for r in results)
+    return {
+        "profiles": len(results),
+        "classified": {k: v for k, v in labels.items()},
+        "reach_tiers": {k: v for k, v in reach.items()},
+        "observability": {k: v for k, v in obs.items()},
+        "locked": sum(1 for r in results if r["locked"]),
+        "with_followers": sum(1 for r in results if r["followers_count"] is not None),
+        "high_reach": sum(1 for r in results if r["reach_tier"] == "HIGH"),
+        "enriched": sum(1 for r in results if r["signal_coverage"] > 0),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="FFI live pipeline")
+    parser.add_argument("--chrome-copy", required=True, help="Bản sao thư mục User Data của Chrome")
+    parser.add_argument("--profile", default="Default")
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--limit", type=int, default=3000)
+    parser.add_argument("--enrich", type=int, default=40, help="Số hồ sơ mở trực tiếp để đọc chỉ số")
+    parser.add_argument("--out", default=str(ROOT / "exports"))
+    parser.add_argument("--headless", action="store_true",
+                        help="Chạy Chrome ẩn, không hiện cửa sổ")
+    parser.add_argument("--ai", action="store_true", help="Tạo tổng hợp AI sau khi thu thập")
+    parser.add_argument("--ai-model", default="gpt-6.2-astra")
+    parser.add_argument("--target", type=int, default=None,
+                        help="Tổng số bạn bè kỳ vọng khi trang không hiển thị rõ")
+    parser.add_argument("--max-rounds", type=int, default=0,
+                        help="Giới hạn số vòng cuộn (0 = không giới hạn)")
+    args = parser.parse_args()
+    result = run(args.chrome_copy, args.url, args.limit, args.enrich, Path(args.out),
+                 headless=args.headless, target_override=args.target)
+    if args.ai:
+        from services import ai_summary
+
+        report = json.loads(Path(result["json"]).read_text(encoding="utf-8"))
+        summary = ai_summary.analyze(report["results"], report["summary"],
+                                     report["metadata"].get("criteria", {}), model=args.ai_model)
+        summary["model"] = args.ai_model
+        report["metadata"]["ai_summary"] = summary
+        Path(result["json"]).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        result["ai_groups"] = len(summary["groups"])
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

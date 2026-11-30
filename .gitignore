@@ -1,0 +1,34 @@
+# Môi trường và phụ thuộc
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+legacy_demo/__pycache__/
+
+# Dữ liệu chạy thật: KHÔNG đưa lên repo (chứa dữ liệu cá nhân)
+exports/*.json
+exports/*.csv
+exports/*.xlsx
+exports/*.xls
+docs/collector-run.json
+docs/screens/*.png
+!exports/.gitkeep
+!docs/screens/.gitkeep
+
+# Phiên đăng nhập và cookies: tuyệt đối không commit
+.auth/
+cookies*
+*.cookies.json
+*.cookies.txt
+vilao.key
+Local State
+Preferences
+
+# Tệp tạm
+._export-source.json
+._last-report.json
+*.log
+*.tmp
+Thumbs.db
+desktop.ini
