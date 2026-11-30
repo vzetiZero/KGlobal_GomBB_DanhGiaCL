@@ -130,6 +130,13 @@ Không có mô tả nghề nghiệp → `BF = null` → `Insufficient Data`. Fol
 
 Dữ liệu đã thu **không mất** khi dừng: pipeline vẫn chấm điểm và xuất báo cáo.
 
+Ba nút trên GUI: **Tạm dừng** (bật khi đang chạy) · **Tiếp tục** (chỉ bật khi đã
+tạm dừng) · **Dừng** (bật trong suốt phiên). Sau khi dừng, nút **Bắt đầu** bật
+lại và toàn bộ dữ liệu đã thu vẫn nằm trong báo cáo.
+
+Bốn điểm chặn trong pipeline: vòng cuộn danh sách bạn bè, trước mỗi hồ sơ khi làm
+giàu, và trước khi xuất báo cáo. Nhờ vậy tạm dừng có hiệu lực trong vòng ≤ 1,5 giây.
+
 ### 2.6. Tổng hợp AI
 
 `services/ai_summary.py` đọc provider từ `~/.config/opencode/opencode.json`:
