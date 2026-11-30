@@ -340,7 +340,7 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
 
         idle = 0
         round_index = 0
-        last_height = 0
+        last_responses = 0
         crashed = False
         while True:
             if should_stop and should_stop():
@@ -406,19 +406,16 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
                 suffix = f"/{target}" if target else ""
                 on_progress(len(found), f"Vòng {round_index} — {len(found)}{suffix} hồ sơ")
 
-            # Dừng thật sự: hết dữ liệu mới VÀ trang không còn cao thêm
-            if idle >= idle_rounds and not crashed:
-                try:
-                    height = int(page.evaluate(PAGE_HEIGHT) or 0)
-                    dom = page.evaluate(COUNT_CARDS)
-                    meta["dom_cards"] = dom.get("unique", 0)
-                    meta["page_height"] = height
-                except Exception:
-                    height, dom = last_height, {}
-                if height <= last_height and meta["dom_cards"] == 0:
-                    status(f"Không còn dữ liệu mới sau {idle} vòng — kết thúc")
+            # Dừng thật sự: không còn phản hồi GraphQL mang dữ liệu mới.
+            # Chiều cao trang là tín hiệu sai — trang luôn cao, nên vòng lặp
+            # từng chạy hàng nghìn vòng. Dùng số phản hồi GraphQL thay vào đó.
+            if idle >= idle_rounds:
+                if meta["graphql_responses"] <= last_responses:
+                    status(f"Không còn dữ liệu mới sau {idle} vòng, "
+                           f"{meta['graphql_responses']} phản hồi GraphQL — kết thúc")
+                    meta["stop_reason"] = "exhausted"
                     break
-                last_height = height
+                last_responses = meta["graphql_responses"]
                 idle = 0
 
         try:
@@ -442,6 +439,8 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
 
     meta["unique_records"] = len(found)
     meta["paused_count"] = getattr(control, "pause_count", 0) if control else 0
+    if control is not None and control.is_stopped:
+        meta["stop_reason"] = meta.get("stop_reason") or "user_stop"
     return {"metadata": meta, "records": list(found.values())}
 
 

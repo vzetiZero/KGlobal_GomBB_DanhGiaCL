@@ -158,10 +158,10 @@ giàu, và trước khi xuất báo cáo. Nhờ vậy tạm dừng có hiệu l�
 | Kịch bản | Kết quả |
 |---|---|
 | Profile `61594641522088` | 59–63 hồ sơ, 12–13 tầng ảnh hưởng cao |
-| Profile `ds.phong.837723` (606 bạn) | **483/606** với cuộn chậm; 461 ở chiến lược luân phiên |
+| Profile `ds.phong.837723` (606 bạn) | **483/606** với cuộn chậm; 461 ở chiến lược luân phiên; 465 trần tuyệt đối |
 | Headless | Đọc đúng tổng 606, link thật, không checkpoint |
 | 3 phiên Chrome mới | 459 + 0 + 0 → xác nhận giới hạn phía Facebook |
-| Điều khiển | Tạm dừng giữ nguyên số hồ sơ; dừng vẫn tạo báo cáo |
+| Điều khiển | Tạm dừng giữ nguyên 7 hồ sơ; tiếp tục lên 67; dừng vẫn tạo báo cáo |
 
 ### 3.2. Kiểm thử tự động
 
@@ -205,6 +205,7 @@ STT toàn cục, phân trang 50/100/200/500, link bấm được, sidebar thu g�
 | Đo profile 5000 bạn | Chạy 3 profile lớn, ghi tỷ lệ đầy đủ thực tế | Không biết giới hạn thật |
 | Thử `m.facebook.com` fallback | Giao diện mobile phân trang khác | Mất 20–25% hồ sơ cuối |
 | Ghi lại `end_cursor` vào báo cáo | Để lần sau resume đúng chỗ | Phải cuộn lại từ đầu |
+| **Đã sửa: ngưỡng dừng sai** | Trước dùng chiều cao trang (luôn cao) nên chạy 2595 vòng; nay dùng số phản hồi GraphQL | Tốn 75 phút/lần chạy vô ích |
 
 ### 4.2. Ưu tiên trung bình — độ bền
 
@@ -235,6 +236,7 @@ STT toàn cục, phân trang 50/100/200/500, link bấm được, sidebar thu g�
 | Rủi ro | Triệu chứng | Xác suất | Tác động | Giảm thiểu |
 |---|---|---|---|---|
 | Cắt phân trang | Dừng ở 76–80% dù còn tổng | **Cao** (đã xảy ra) | Thiếu 20–25% hồ sơ | Hiển thị `missing`, không báo "đủ" |
+| Ngưỡng dừng sai | Chạy hàng nghìn vòng dù không có dữ liệu mới | **Đã xảy ra** (2595 vòng) | Tốn ~75 phút/lần | Dừng theo số phản hồi GraphQL, không theo chiều cao trang |
 | Đổi cấu trúc GraphQL | 0 hồ sơ, log không tăng | Trung bình | Mất toàn bộ | Test payload thật định kỳ |
 | Checkpoint | Chuyển trang xác minh | Trung bình | Dừng tác vụ | Dùng Chrome thật, không Chromium |
 | Rate limit | HTTP 429, trang trống | Thấp | Dừng tạm | Chờ 1.5s/vòng, nghỉ mỗi 5 vòng |
