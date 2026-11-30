@@ -20,6 +20,13 @@ CONFIG_PATH = Path.home() / ".config" / "opencode" / "opencode.json"
 DEFAULT_BASE = "https://api.vilao.ai/v1"
 DEFAULT_MODEL = "gpt-6.2-astra"
 
+#: Thư mục chứa bản build: cho phép đặt `vilao.key` cạnh file exe.
+from app_paths import api_key_file as _api_key_file  # noqa: E402
+from app_paths import app_dir as _app_dir  # noqa: E402
+
+APP_DIR = _app_dir()
+BUNDLED_KEY = _api_key_file()
+
 SYSTEM_PROMPT = """Bạn là chuyên viên phân tích dữ liệu hồ sơ công khai trong một công cụ nội bộ.
 
 Chỉ được dùng dữ liệu JSON được cung cấp. Tuyệt đối không thêm sự kiện, con số hay
@@ -62,7 +69,11 @@ def read_key(value: str) -> str:
 
 
 def load_provider(config_path: Path = CONFIG_PATH, provider: str = "vilao") -> dict:
-    """Trả về cấu hình provider; không bao giờ trả về api key trong log."""
+    """Trả về cấu hình provider; không bao giờ trả về api key trong log.
+
+    Thứ tự ưu tiên: ``vilao.key`` cạnh bản build (di động) → config OpenCode
+    → biến môi trường ``VILAO_API_KEY``.
+    """
     result = {"base_url": DEFAULT_BASE, "api_key": "", "models": []}
     try:
         data = json.loads(config_path.read_text(encoding="utf-8-sig"))
@@ -73,8 +84,19 @@ def load_provider(config_path: Path = CONFIG_PATH, provider: str = "vilao") -> d
         result["models"] = list((section.get("models") or {}).keys())
     except (OSError, json.JSONDecodeError, AttributeError):
         pass
+    # Bản build mang theo key cạnh exe: ưu tiên để chạy được trên máy mới.
+    if BUNDLED_KEY.is_file():
+        try:
+            bundled = BUNDLED_KEY.read_text(encoding="utf-8-sig").strip()
+        except OSError:
+            bundled = ""
+        if bundled:
+            result["api_key"] = bundled
+            result["source"] = "bundled_key"
     if not result["api_key"]:
         result["api_key"] = os.environ.get("VILAO_API_KEY", "")
+        if result["api_key"]:
+            result["source"] = "env"
     return result
 
 

@@ -32,3 +32,9 @@ Preferences
 *.tmp
 Thumbs.db
 desktop.ini
+
+# Bản build PyInstaller (tạo lại bằng build_portable.bat)
+build/
+dist/
+*.spec
+exports/_selfcheck/

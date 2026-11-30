@@ -26,6 +26,16 @@ def _card(title: str) -> QFrame:
     return frame
 
 
+def _exports_path() -> Path:
+    """Thư mục exports cạnh exe khi build, hoặc trong mã nguồn khi chạy rời."""
+    try:
+        from app_paths import exports_dir
+
+        return exports_dir()
+    except Exception:
+        return Path(__file__).resolve().parents[1] / "exports"
+
+
 def _page_header(title: str, subtitle: str) -> tuple[QWidget, QVBoxLayout]:
     widget = QWidget()
     widget.setObjectName("Page")
@@ -513,7 +523,7 @@ class ExportPage(QWidget):
         if not self._report:
             QMessageBox.information(self, "Chưa có báo cáo", "Mở hoặc import báo cáo trước khi xuất.")
             return
-        exports = Path(__file__).resolve().parents[1] / "exports"
+        exports = _exports_path()
         path, _ = QFileDialog.getSaveFileName(self, "Lưu báo cáo",
                                               str(exports / f"ffi-report.{kind}"),
                                               f"{kind.upper()} (*.{kind})")

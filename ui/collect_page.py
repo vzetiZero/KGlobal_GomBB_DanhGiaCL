@@ -16,6 +16,18 @@ from ui.feedback import LogView, ProgressPanel
 DEFAULT_URL = "https://www.facebook.com/profile.php?id=61594641522088"
 
 
+def default_session_path() -> str:
+    """Ưu tiên tệp phiên di động cạnh app, sau đó bản sao Chrome trong Temp."""
+    try:
+        from app_paths import auth_file
+
+        if auth_file().is_file():
+            return str(auth_file())
+    except Exception:
+        pass
+    return str(Path.home() / "AppData" / "Local" / "Temp" / "opencode" / "ffi-chrome")
+
+
 class CollectWorker(QObject):
     """Chạy pipeline trong luồng nền và phát từng sự kiện về GUI."""
 
@@ -79,10 +91,11 @@ class CollectPage(QWidget):
         grid.setVerticalSpacing(8)
 
         self.profile_url = QLineEdit(DEFAULT_URL)
-        self.chrome_copy = QLineEdit(
-            str(Path.home() / "AppData" / "Local" / "Temp" / "opencode" / "ffi-chrome"))
+        self.chrome_copy = QLineEdit(default_session_path())
         browse = QPushButton("Chọn…")
         browse.clicked.connect(self.pick_copy)
+        browse_file = QPushButton("Tệp phiên…")
+        browse_file.clicked.connect(self.pick_auth_file)
         self.limit = QSpinBox()
         self.limit.setRange(1, 5000)
         self.limit.setValue(2000)
@@ -110,7 +123,7 @@ class CollectPage(QWidget):
 
         rows = [
             ("URL profile", self.profile_url, None),
-            ("Bản sao Chrome", self.chrome_copy, browse),
+            ("Phiên (thư mục Chrome hoặc .json)", self.chrome_copy, browse),
             ("Giới hạn hồ sơ", self.limit, None),
             ("Số hồ sơ mở đọc chỉ số", self.enrich, None),
             ("Tổng bạn bè kỳ vọng", self.expected_total, None),
@@ -118,11 +131,13 @@ class CollectPage(QWidget):
         for index, (caption, widget, extra) in enumerate(rows):
             label = QLabel(caption)
             label.setObjectName("RowLabel")
-            label.setMinimumWidth(160)
+            label.setMinimumWidth(210)
             grid.addWidget(label, index, 0)
             grid.addWidget(widget, index, 1)
             if extra:
                 grid.addWidget(extra, index, 2)
+                if index == 1:
+                    grid.addWidget(browse_file, index, 3)
         grid.addWidget(self.headless, 5, 1)
         grid.setColumnStretch(1, 1)
         layout.addWidget(card)
@@ -221,23 +236,39 @@ class CollectPage(QWidget):
         if path:
             self.chrome_copy.setText(path)
 
+    def pick_auth_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Chọn tệp phiên Facebook", str(Path.home()), "Phiên (*.json)")
+        if path:
+            self.chrome_copy.setText(path)
+            self.check_session()
+
     def check_session(self) -> None:
-        path = Path(self.chrome_copy.text())
-        if not (path / "Local State").is_file():
-            QMessageBox.warning(self, "Không thấy profile",
-                                "Thư mục này không có 'Local State'. Hãy chạy install.bat để tạo bản sao.")
+        source = self.chrome_copy.text().strip()
+        path = Path(source)
+        if path.is_file() and path.suffix.lower() == ".json":
+            health = chrome_profile.summarize_auth_file(path)
+            label = "tệp phiên"
+        elif (path / "Local State").is_file():
+            health = chrome_profile.summarize(path)
+            label = "bản sao Chrome"
+        else:
+            QMessageBox.warning(
+                self, "Không thấy phiên",
+                "Chọn tệp phiên .auth/facebook.json hoặc thư mục bản sao Chrome có 'Local State'.")
             return
-        health = chrome_profile.summarize(path)
         if health.get("ok"):
-            message = f"Phiên hợp lệ · {health.get('cookies', 0)} cookies · có c_user/xs"
+            message = f"Phiên hợp lệ · {label} · {health.get('cookies', 0)} cookies"
+            if label == "tệp phiên":
+                message += " · di động được giữa các máy"
             self.session_label.setText(message)
             self.log.append_line(message, "success")
-            self.notify.emit("Phiên Chrome hợp lệ", "success")
+            self.notify.emit("Phiên Facebook hợp lệ", "success")
         else:
             message = f"Phiên không hợp lệ · {health.get('reason', 'thiếu cookies đăng nhập')}"
             self.session_label.setText(message)
             self.log.append_line(message, "error")
-            self.notify.emit("Phiên Chrome không hợp lệ", "error")
+            self.notify.emit("Phiên Facebook không hợp lệ", "error")
 
     def start(self) -> None:
         url = self.profile_url.text().strip()
@@ -246,9 +277,10 @@ class CollectPage(QWidget):
                                 "Nhập URL profile Facebook bắt đầu bằng https://www.facebook.com/")
             return
         copy = Path(self.chrome_copy.text())
-        if not (copy / "Local State").is_file():
-            QMessageBox.warning(self, "Thiếu bản sao Chrome",
-                                "Chạy install.bat hoặc chọn đúng thư mục bản sao.")
+        is_auth_file = copy.is_file() and copy.suffix.lower() == ".json"
+        if not is_auth_file and not (copy / "Local State").is_file():
+            QMessageBox.warning(self, "Thiếu phiên",
+                                "Chọn tệp .auth/facebook.json hoặc thư mục bản sao Chrome.")
             return
         self.friend_count = 0
         self.enriched_count = 0

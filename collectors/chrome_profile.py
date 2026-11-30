@@ -110,6 +110,44 @@ def storage_state(profile_root: Path, profile: str = "Default") -> dict:
     return {"cookies": read_facebook_cookies(profile_root, profile), "origins": []}
 
 
+def read_auth_file(path: Path) -> dict:
+    """Đọc storage_state JSON đã xuất (di động, không phụ thuộc DPAPI)."""
+    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict) or not isinstance(data.get("cookies"), list):
+        raise ChromeProfileError(f"Tệp phiên không hợp lệ: {Path(path).name}")
+    names = {c.get("name") for c in data["cookies"]}
+    if not all(n in names for n in LOGIN_COOKIES):
+        raise ChromeProfileError("Tệp phiên thiếu cookies đăng nhập (c_user/xs).")
+    return {"cookies": data["cookies"], "origins": data.get("origins") or []}
+
+
+def summarize_auth_file(path: Path) -> dict:
+    """Kiểm tra nhanh tệp phiên đã xuất; không trả về giá trị cookie."""
+    try:
+        state = read_auth_file(path)
+    except (OSError, json.JSONDecodeError, ChromeProfileError) as exc:
+        return {"ok": False, "reason": str(exc)}
+    names = {c.get("name") for c in state["cookies"]}
+    return {"ok": True, "cookies": len(state["cookies"]), "has_login": True,
+            "has_datr": "datr" in names, "source": "auth_file"}
+
+
+def load_session(source: str) -> tuple[dict, dict]:
+    """Nhận diện nguồn phiên: tệp .json đã xuất hay thư mục bản sao Chrome.
+
+    Trả ``(storage_state, health)``. Tệp .json là cách di động giữa các máy.
+    Không bao giờ raise vì lỗi nguồn; health mang lý do để GUI hiển thị.
+    """
+    path = Path(source)
+    if path.is_file() and path.suffix.lower() == ".json":
+        return read_auth_file(path), summarize_auth_file(path)
+    try:
+        return storage_state(path), summarize(path)
+    except (ChromeProfileError, OSError, ValueError) as exc:
+        return {"cookies": [], "origins": []}, {"ok": False, "has_login": False,
+                                                "reason": str(exc), "source": "chrome"}
+
+
 def summarize(profile_root: Path, profile: str = "Default") -> dict:
     """Redacted health check; never returns cookie values."""
     try:

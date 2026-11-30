@@ -16,10 +16,13 @@ from pathlib import Path
 from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
+
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-if str(ROOT.parent / "facebook-friends-demo") not in sys.path:
-    sys.path.insert(0, str(ROOT.parent / "facebook-friends-demo"))
+try:
+    from app_paths import exports_dir as _exports_dir
+except Exception:  # pragma: no cover - fallback khi chạy rời
+    _exports_dir = None
 
 from collectors import chrome_profile, friends_collector, profile_signals  # noqa: E402
 from services import scoring  # noqa: E402
@@ -78,8 +81,7 @@ def run(chrome_copy: str, profile_url: str, limit: int, enrich_limit: int,
                 pass
 
     criteria = criteria or DEFAULT_CRITERIA
-    state = chrome_profile.storage_state(Path(chrome_copy))
-    health = chrome_profile.summarize(Path(chrome_copy))
+    state, health = chrome_profile.load_session(chrome_copy)
     if not health.get("has_login"):
         raise RuntimeError("Bản sao profile không có cookies đăng nhập Facebook (c_user/xs).")
 

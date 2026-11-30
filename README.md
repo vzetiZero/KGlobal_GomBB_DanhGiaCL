@@ -50,6 +50,23 @@ py -3.12 -m venv .venv
 .venv\Scripts\python.exe main.py
 ```
 
+## Build bản di động (.exe)
+
+```bat
+build_portable.bat
+```
+
+Tạo `dist\FFI-Portable\` tự chứa: exe, giao diện, engine, `vilao.key`,
+`.auth\facebook.json`, tài liệu. Chép cả thư mục sang máy khác chạy được,
+không cần Python. Máy đích chỉ cần **Google Chrome**.
+
+Kiểm tra trước khi dùng: nháy đúp `KIEM-TRA.bat` (hoặc `--self-check`).
+
+Vì sao không kèm `Local State` + `Cookies` của Chrome: cookie mã hoá bằng
+DPAPI gắn với (tài khoản Windows + máy), chép sang máy khác không giải mã
+được. Bản build dùng `.auth\facebook.json` (JSON thuần) nên di động được.
+Chi tiết: `docs/BAN_BUILD_DI_DONG.md`.
+
 ## Mười màn hình
 
 Tổng quan · Thu thập Chrome · Nhập dữ liệu · Cơ sở dữ liệu · Phân tích chất lượng ·
