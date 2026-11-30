@@ -147,3 +147,4 @@ facebook_friend_intelligence/
 - Ba phiên Chrome mới đều dừng ở cùng mốc → giới hạn phía Facebook, không phải lỗi code.
 - Headless giảm khác biệt fingerprint nhưng không đảm bảo tuyệt đối tránh checkpoint.
 - Chưa đóng gói PyInstaller, chưa kiểm thử 50.000 dòng.
+https://drive.google.com/drive/folders/1gW-hnk47WmWZPpavji_OyIKGaNtxEx2b
