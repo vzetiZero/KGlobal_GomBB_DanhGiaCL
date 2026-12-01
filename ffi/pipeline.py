@@ -235,7 +235,13 @@ def main() -> int:
                         help="Tổng số bạn bè kỳ vọng khi trang không hiển thị rõ")
     parser.add_argument("--max-rounds", type=int, default=0,
                         help="Giới hạn số vòng cuộn (0 = không giới hạn)")
+    parser.add_argument("--devtools-port", type=int, default=0,
+                        help="Mở cổng debug Chrome để chrome-devtools-mcp gắn vào (vd 9222)")
     args = parser.parse_args()
+    if args.devtools_port:
+        import os
+
+        os.environ["FFI_DEVTOOLS_PORT"] = str(args.devtools_port)
     result = run(args.chrome_copy, args.url, args.limit, args.enrich, Path(args.out),
                  headless=args.headless, target_override=args.target)
     if args.ai:

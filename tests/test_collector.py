@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 
 from collectors.friends_collector import (  # noqa: E402
     END_GRACE_ROUNDS, friend_records, friends_list_hidden, friends_page_info, idle_stop_reason,
+    is_friends_list_query,
     normalize_profile_url, parse_friend_total,
 )
 
@@ -120,8 +121,16 @@ class HiddenFriendsTests(unittest.TestCase):
         text = "Bạn bè\nTất cả bạn bè\nNgười theo dõi\nĐang theo dõi"
         self.assertFalse(friends_list_hidden(text, None))
 
-    def test_visible_when_total_shown(self):
-        self.assertFalse(friends_list_hidden("Người theo dõi Đang theo dõi", 62))
+    def test_header_total_does_not_prove_visible(self):
+        # Ca thực tế: đầu trang ghi "61 người bạn" nhưng tab Bạn bè chỉ có Đang theo dõi.
+        text = "Cột Sống Mưu Sinh\n61 người bạn\nBạn bè\nĐang theo dõi\nViệc Làm Bốc Xếp"
+        self.assertTrue(friends_list_hidden(text, 61))
+
+    def test_visible_with_total_and_all_friends(self):
+        self.assertFalse(friends_list_hidden("61 người bạn\nTất cả bạn bè\nĐang theo dõi", 61))
+
+    def test_no_friends_to_show(self):
+        self.assertTrue(friends_list_hidden("Bạn bè\nKhông có bạn bè để hiển thị", 61))
 
     def test_english_ui(self):
         self.assertTrue(friends_list_hidden("Friends\nFollowers\nFollowing", None))
@@ -144,6 +153,39 @@ class IdleStopTests(unittest.TestCase):
 
     def test_small_idle_rounds_grace(self):
         self.assertEqual(idle_stop_reason(3, 3, False), "end_of_list")
+
+    def test_never_fast_stop_when_short_of_displayed_total(self):
+        # Tái hiện lỗi thực tế: trang hiển thị 61, mới có 3, payload phụ báo hết.
+        self.assertIsNone(idle_stop_reason(9, 45, False, found=3, target=61))
+        self.assertIsNone(idle_stop_reason(44, 45, False, found=3, target=61))
+        self.assertEqual(idle_stop_reason(45, 45, False, found=3, target=61), "exhausted")
+
+    def test_fast_stop_when_target_reached_or_unknown(self):
+        self.assertEqual(idle_stop_reason(8, 45, False, found=61, target=61), "end_of_list")
+        self.assertEqual(idle_stop_reason(8, 45, False, found=5, target=None), "end_of_list")
+
+
+class DevtoolsArgsTests(unittest.TestCase):
+    def test_port_from_env(self):
+        import os
+        from unittest import mock
+
+        from collectors.friends_collector import devtools_launch_args
+
+        with mock.patch.dict(os.environ, {"FFI_DEVTOOLS_PORT": "9222"}):
+            self.assertEqual(devtools_launch_args(), ["--remote-debugging-port=9222"])
+        with mock.patch.dict(os.environ, {"FFI_DEVTOOLS_PORT": ""}):
+            self.assertEqual(devtools_launch_args(), [])
+        with mock.patch.dict(os.environ, {"FFI_DEVTOOLS_PORT": "abc"}):
+            self.assertEqual(devtools_launch_args(), [])
+
+
+class FriendlyNameTests(unittest.TestCase):
+    def test_friends_list_query(self):
+        self.assertTrue(is_friends_list_query(
+            "ProfileCometAppCollectionNonSelfFriendsListRendererPaginationQuery"))
+        self.assertFalse(is_friends_list_query("ProfileCometTopAppSectionQuery"))
+        self.assertFalse(is_friends_list_query(""))
 
 
 if __name__ == "__main__":

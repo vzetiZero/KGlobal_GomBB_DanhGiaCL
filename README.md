@@ -115,6 +115,28 @@ Chi tiết chẩn đoán: [`docs/CHAN_DOAN_MAT_DU_LIEU.md`](docs/CHAN_DOAN_MAT_D
 | [`docs/THEME.md`](docs/THEME.md) | Hướng dẫn sửa giao diện theo unslop |
 | [`docs/BAO_CAO_TONG_HOP.md`](docs/BAO_CAO_TONG_HOP.md) | Tổng hợp dự án |
 | [`docs/KIEM_THU_THUC_TE.md`](docs/KIEM_THU_THUC_TE.md) | Kết quả kiểm thử thật |
+| [`docs/CHROME_DEVTOOLS_MCP.md`](docs/CHROME_DEVTOOLS_MCP.md) | Tích hợp chrome-devtools-mcp để agent soi trang bạn bè |
+
+## Phiên đăng nhập và danh sách bị ẩn
+
+```bat
+.venv\Scripts\python.exe main.py --login      :: mở Chrome, đăng nhập, lưu .auth\facebook.json
+```
+
+Tool chỉ lấy được danh sách bạn bè mà **tài khoản đang đăng nhập được Facebook cho
+xem**. Nếu tab Bạn bè chỉ có "Đang theo dõi"/"Người theo dõi" (không có "Tất cả bạn
+bè"), báo cáo ghi `stop_reason: friends_hidden` và 0 hồ sơ — kể cả khi đầu trang vẫn
+ghi "N người bạn". Khi đó cần đăng nhập bằng tài khoản xem được danh sách.
+
+## Gỡ lỗi bằng chrome-devtools-mcp
+
+```bat
+tools\devtools_chrome.bat     :: Chrome + phiên Facebook + cổng 9222
+```
+
+Cấu hình MCP có sẵn cho OpenCode (`opencode.json`); mẫu cho Claude Code và VS Code
+nằm trong `tools/mcp_templates/`. Cần Node.js LTS. Chi tiết:
+[`docs/CHROME_DEVTOOLS_MCP.md`](docs/CHROME_DEVTOOLS_MCP.md).
 
 ## Kiểm thử
 

@@ -11,10 +11,17 @@ Bài học từ chẩn đoán thực tế (profile 606 bạn bè chỉ lấy đ�
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Callable
 
 from urllib.parse import quote
+
+
+def devtools_launch_args() -> list[str]:
+    """Đối số mở cổng debug khi đặt FFI_DEVTOOLS_PORT (cho chrome-devtools-mcp gắn vào)."""
+    port = (os.environ.get("FFI_DEVTOOLS_PORT") or "").strip()
+    return [f"--remote-debugging-port={int(port)}"] if port.isdigit() else []
 
 PROFILE_URL = re.compile(r"^https://(?:(?:www|m|web)\.)?facebook\.com/[^\s?#]+")
 
@@ -246,18 +253,29 @@ _FOLLOWERS_TAB = ("người theo dõi", "followers")
 _FOLLOWING_TAB = ("đang theo dõi", "following")
 
 
-def friends_list_hidden(page_text: str, displayed_total: int | None) -> bool:
+_NO_FRIENDS_SHOWN = ("không có bạn bè để hiển thị", "no friends to show")
+
+
+def friends_list_hidden(page_text: str, displayed_total: int | None = None) -> bool:
     """Nhận diện tab Bạn bè bị ẩn với người xem hiện tại.
 
-    Khi chủ profile ẩn danh sách bạn bè, tab Bạn bè chỉ còn "Người theo dõi" và
-    "Đang theo dõi", không có "Tất cả bạn bè" và không có dòng "N người bạn".
+    Khi chủ profile ẩn danh sách bạn bè, tab Bạn bè chỉ còn "Người theo dõi"
+    và/hoặc "Đang theo dõi", không có "Tất cả bạn bè". Dòng "N người bạn" ở đầu
+    trang VẪN có thể hiện (đã gặp thực tế: 61 người bạn nhưng chỉ có tab Đang theo
+    dõi), nên ``displayed_total`` không chứng minh được danh sách xem được.
     """
-    if displayed_total:
-        return False
     low = (page_text or "").lower()
     if any(key in low for key in _ALL_FRIENDS_TAB):
         return False
-    return any(k in low for k in _FOLLOWERS_TAB) and any(k in low for k in _FOLLOWING_TAB)
+    if any(key in low for key in _NO_FRIENDS_SHOWN):
+        return True
+    return any(k in low for k in _FOLLOWERS_TAB) or any(k in low for k in _FOLLOWING_TAB)
+
+
+def is_friends_list_query(friendly_name: str) -> bool:
+    """Request GraphQL có phải query danh sách bạn bè (vd
+    ``ProfileCometAppCollectionNonSelfFriendsListRendererPaginationQuery``)?"""
+    return "friendslist" in (friendly_name or "").lower()
 
 
 #: Số vòng chờ thêm sau khi Facebook đã báo has_next_page=false (phòng phản hồi
@@ -265,15 +283,21 @@ def friends_list_hidden(page_text: str, displayed_total: int | None) -> bool:
 END_GRACE_ROUNDS = 8
 
 
-def idle_stop_reason(idle: int, idle_rounds: int, has_next_page: bool | None) -> str | None:
+def idle_stop_reason(idle: int, idle_rounds: int, has_next_page: bool | None,
+                     found: int = 0, target: int | None = None) -> str | None:
     """Quyết định có dừng cuộn không, theo số vòng không có hồ sơ mới.
 
-    - ``has_next_page is False``: Facebook báo hết → dừng sau ``END_GRACE_ROUNDS``.
+    - ``has_next_page is False`` và KHÔNG thiếu so với tổng hiển thị: Facebook báo
+      hết → dừng sau ``END_GRACE_ROUNDS``.
+    - Đã biết tổng (``target``) mà ``found < target``: không bao giờ dừng nhanh,
+      chờ đủ ``idle_rounds`` (tín hiệu "hết" có thể đến từ khung xem trước).
     - ``has_next_page is True``: còn trang → cho cuộn tới ``2 × idle_rounds``.
     - Không rõ (``None``): dừng sau ``idle_rounds`` như trước.
     Luôn trả về một lý do khi idle đủ lớn, nên vòng lặp chắc chắn kết thúc.
     """
-    if has_next_page is False and idle >= min(idle_rounds, END_GRACE_ROUNDS):
+    short_of_target = bool(target) and found < target
+    if (has_next_page is False and not short_of_target
+            and idle >= min(idle_rounds, END_GRACE_ROUNDS)):
         return "end_of_list"
     if has_next_page is True:
         return "stalled" if idle >= idle_rounds * 2 else None
@@ -347,7 +371,7 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
         # Tín hiệu phân trang từ chính payload danh sách bạn bè:
         # None = chưa thấy, True = Facebook báo còn trang, False = hết danh sách.
         "friend_payloads": 0, "has_next_page": None, "end_cursor_seen": False,
-        "friends_hidden": False,
+        "friends_hidden": False, "friends_list_payloads": 0,
         "strategy": "pagedown+wheel+scrollend, delay=%dms" % scroll_delay_ms,
     }
 
@@ -357,7 +381,12 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
 
     with sync_playwright() as pw:
         status("Đang mở Chrome" + (" ẩn" if headless else " có cửa sổ") + "…")
-        browser = pw.chromium.launch(channel="chrome", headless=headless)
+        debug_args = devtools_launch_args()
+        browser = pw.chromium.launch(channel="chrome", headless=headless, args=debug_args)
+        if debug_args:
+            meta["devtools_port"] = debug_args[0].split("=")[1]
+            status(f"Cổng DevTools mở tại http://127.0.0.1:{meta['devtools_port']} "
+                   "(chrome-devtools-mcp có thể gắn vào)")
         context = browser.new_context(storage_state=state, viewport={"width": 1400, "height": 950})
         page = context.new_page()
         context.set_default_timeout(60000)
@@ -375,11 +404,20 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
                 return
             if meta.get("friends_hidden"):
                 return
+            try:
+                friendly = response.request.headers.get("x-fb-friendly-name", "") or ""
+            except Exception:
+                friendly = ""
+            # Chỉ query phân trang danh sách bạn bè mới cho tín hiệu has_next_page
+            # đáng tin; khung xem trước bạn bè / bạn chung cũng có page_info riêng.
+            is_friends_list = is_friends_list_query(friendly)
             for document in _json_documents(body):
                 records = friend_records(document)
                 if records:
                     meta["friend_payloads"] += 1
-                    info = friends_page_info(document)
+                    info = friends_page_info(document) if is_friends_list else None
+                    if is_friends_list:
+                        meta["friends_list_payloads"] += 1
                     if info is not None:
                         meta["has_next_page"] = info["has_next_page"]
                         meta["end_cursor_seen"] = bool(info["end_cursor"])
@@ -523,7 +561,8 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
             # chỉ liệt kê 59). Nay chốt theo số hồ sơ mới (hữu hạn) nên luôn dừng.
             # Thêm tín hiệu `has_next_page` từ payload bạn bè: hết danh sách thật
             # thì dừng nhanh; Facebook báo còn trang thì cuộn thêm (có giới hạn).
-            reason = idle_stop_reason(idle, idle_rounds, meta["has_next_page"])
+            reason = idle_stop_reason(idle, idle_rounds, meta["has_next_page"],
+                                      found=len(found), target=target)
             if reason:
                 progress = f"{len(found)}" + (f"/{target}" if target else "") + " hồ sơ"
                 messages = {

@@ -5,6 +5,7 @@ chcp 65001 >nul 2>&1
 set "PYTHONUTF8=1"
 cd /d "%~dp0.."
 set "URL=%~1"
+if "%URL%"=="" if exist "logs\target_url.txt" set /p URL=<"logs\target_url.txt"
 if "%URL%"=="" set "URL=https://www.facebook.com/bv.tuann.169648/friends_all"
 set "SESSION=.auth\facebook.json"
 if not exist "%SESSION%" set "SESSION=%LOCALAPPDATA%\Temp\opencode\ffi-chrome"

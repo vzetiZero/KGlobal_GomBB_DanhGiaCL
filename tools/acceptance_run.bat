@@ -11,6 +11,7 @@ set "PYTHONIOENCODING=utf-8"
 cd /d "%~dp0.."
 
 set "URL=%~1"
+if "%URL%"=="" if exist "logs\target_url.txt" set /p URL=<"logs\target_url.txt"
 if "%URL%"=="" set "URL=https://www.facebook.com/bv.tuann.169648/friends_all"
 set "PY=.venv\Scripts\python.exe"
 if not exist "logs" mkdir "logs"
