@@ -18,6 +18,7 @@ docs/screens/*.png
 
 # Phiên đăng nhập và cookies: tuyệt đối không commit
 .auth/
+.chrome-login/
 cookies*
 *.cookies.json
 *.cookies.txt

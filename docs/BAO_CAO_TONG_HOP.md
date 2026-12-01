@@ -111,7 +111,8 @@ AI_GUI_OK (gọi model thật, 2669 ký tự)
 |---|---|
 | `facebook-friends-demo/` | Đã xoá khỏi `TOOL/`; phần hữu ích chuyển vào `legacy_demo/` |
 | `gui.py` cũ (14 KB) | Đã xoá — trùng chức năng với `ui/main_window.py` |
-| `create-shadow.bat` | Đã xoá — `ffi.copy_chrome` tự tạo shadow copy |
+| `create-shadow.bat` | Đã xoá — `ffi.copy_chrome` chỉ đọc shadow copy có sẵn, không tự tạo |
+| Phiên đăng nhập trên máy mới | `login.bat` mở Chrome đăng nhập, lưu `.auth/facebook.json`; `install.bat` tự kiểm tra |
 | Ảnh chụp tạm trong `%TEMP%` | Đã dọn; chỉ giữ bản trong `docs/screens/` |
 | Báo cáo cũ trong `exports/` | Chỉ giữ bộ mới nhất `ffi-report-20261201-012126.*` |
 | `__pycache__` | Đã xoá, có trong `.gitignore` |

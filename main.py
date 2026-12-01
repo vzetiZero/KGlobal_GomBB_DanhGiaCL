@@ -119,6 +119,13 @@ def collect_test(url: str, limit: int) -> int:
 
 
 def main() -> int:
+    # Đăng nhập chạy trước argparse để dùng chung cho bản mã nguồn và bản .exe:
+    #   main.py --login [--check|--from-chrome|--auto|--force]
+    if "--login" in sys.argv[1:]:
+        from ffi import login
+
+        return login.main([arg for arg in sys.argv[1:] if arg != "--login"])
+
     parser = argparse.ArgumentParser(description="Facebook Friend Intelligence")
     parser.add_argument("--report", help="Mở báo cáo JSON chỉ định")
     parser.add_argument("--self-check", action="store_true",

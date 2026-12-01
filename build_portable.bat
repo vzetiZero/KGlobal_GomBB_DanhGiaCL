@@ -24,12 +24,12 @@ if errorlevel 1 goto failed
 echo [3/4] Xuat phien Facebook di dong...
 if not exist ".auth\facebook.json" (
     echo    Chua co .auth\facebook.json
-    echo    Dang xuat tu ban sao Chrome neu co...
-    ".venv\Scripts\python.exe" -m ffi.export_auth --chrome-copy "%LOCALAPPDATA%\Temp\opencode\ffi-chrome"
+    echo    Thu nhap tu Chrome dang dang nhap, neu khong se mo Chrome de dang nhap...
+    ".venv\Scripts\python.exe" main.py --login --auto
     if errorlevel 1 (
-        echo    [CANH BAO] Khong xuat duoc phien tu Chrome.
-        echo    Hay dang nhap Facebook tren Chrome cua may nay roi chay lai,
-        echo    hoac chep .auth\facebook.json vao thu muc dist sau.
+        echo    [CANH BAO] Khong tao duoc phien.
+        echo    Hay chay login.bat roi chay lai, hoac chep .auth\facebook.json
+        echo    vao thu muc dist sau.
     )
 )
 
@@ -56,6 +56,16 @@ if exist "%USERPROFILE%\.config\opencode\vilao.key" (
 
 copy /y "dist\README-PORTABLE.txt" "%OUT%\HUONG-DAN.txt" >nul 2>nul
 copy /y "dist\KIEM-TRA.bat" "%OUT%\KIEM-TRA.bat" >nul 2>nul
+
+rem Dang nhap lai tren may moi (khong can Python): exe --login mo Chrome that.
+(
+    echo @echo off
+    echo cd /d "%%~dp0app"
+    echo echo Mo Chrome de dang nhap Facebook. Dang nhap xong, cua so tu dong luu phien.
+    echo "%%~dp0app\FacebookFriendIntelligence.exe" --login
+    echo pause
+) > "%OUT%\DANG-NHAP.bat"
+echo    Da tao DANG-NHAP.bat
 
 echo.
 echo ============================================

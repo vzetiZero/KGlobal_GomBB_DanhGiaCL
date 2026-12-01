@@ -46,6 +46,7 @@ QPushButton:focus {{ border-color: {ACCENT}; outline: none; }}
 QPushButton#Primary {{ background: {ACCENT}; border-color: {ACCENT}; color: #ffffff; font-weight: 500; }}
 QPushButton#Primary:hover {{ background: #0a58b8; }}
 QPushButton:disabled {{ color: {FAINT}; border-color: #e5e9ee; background: {CARD}; }}
+QPushButton#Primary:disabled {{ background: #9fbfe6; border-color: #9fbfe6; color: #ffffff; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
     background: {CARD}; border: 1px solid {BORDER}; border-radius: 8px;
     padding: 4px 8px; min-height: 24px; color: {TEXT}; }}
@@ -66,6 +67,16 @@ QProgressBar::chunk {{ border-radius: 4px; background: {ACCENT}; }}
 QTextBrowser {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 12px; padding: 8px; }}
 QStatusBar {{ color: {MUTED}; }}
 QToolTip {{ background: {CARD}; color: {TEXT}; border: 1px solid {BORDER}; padding: 4px 8px; }}
+QScrollArea#PageScroll {{ background: transparent; border: none; }}
+QWidget#PageViewport {{ background: transparent; }}
+QScrollBar:vertical {{ background: transparent; width: 11px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: #c5ccd4; border-radius: 5px; min-height: 32px; }}
+QScrollBar::handle:vertical:hover {{ background: #aab2bb; }}
+QScrollBar:horizontal {{ background: transparent; height: 11px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: #c5ccd4; border-radius: 5px; min-width: 32px; }}
+QScrollBar::handle:horizontal:hover {{ background: #aab2bb; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """
 
 

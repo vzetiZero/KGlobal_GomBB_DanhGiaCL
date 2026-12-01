@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QMessageBox, QPushButton, QSpinBox, QVBoxLayout, QWidget,
@@ -71,6 +71,10 @@ class CollectPage(QWidget):
         self.friend_count = 0
         self.enriched_count = 0
         self.displayed_total: int | None = None
+        self._login_ticks = 0
+        self._login_timer = QTimer(self)
+        self._login_timer.setInterval(2000)
+        self._login_timer.timeout.connect(self._poll_login)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 12, 12)
@@ -143,6 +147,10 @@ class CollectPage(QWidget):
         layout.addWidget(card)
 
         actions = QHBoxLayout()
+        self.login_button = QPushButton("Đăng nhập Facebook…")
+        self.login_button.setToolTip(
+            "Mở Chrome để đăng nhập, sau đó lưu phiên vào .auth/facebook.json")
+        self.login_button.clicked.connect(self.login_now)
         self.check_button = QPushButton("Kiểm tra phiên Chrome")
         self.check_button.clicked.connect(self.check_session)
         self.run_button = QPushButton("Bắt đầu thu thập")
@@ -158,6 +166,7 @@ class CollectPage(QWidget):
             button.setEnabled(False)
         self.clear_button = QPushButton("Xoá log")
         self.clear_button.clicked.connect(self.clear_log)
+        actions.addWidget(self.login_button)
         actions.addWidget(self.check_button)
         actions.addWidget(self.run_button)
         actions.addWidget(self.pause_button)
@@ -231,6 +240,55 @@ class CollectPage(QWidget):
         else:
             self.log_badge.setText(f"{self.friend_count} hồ sơ · {self.enriched_count} đã đọc chỉ số")
 
+    def login_now(self) -> None:
+        """Mở Chrome để đăng nhập; tiến trình riêng nên không chặn giao diện."""
+        import subprocess
+        import sys
+
+        try:
+            from app_paths import app_dir, is_frozen
+
+            base = app_dir()
+            frozen = is_frozen()
+        except Exception:
+            base = Path(__file__).resolve().parents[1]
+            frozen = False
+        if frozen:
+            command = [sys.executable, "--login"]
+            flags = 0
+        else:
+            # Dùng login.bat để cửa sổ console giữ lại thông báo lỗi (pause).
+            command = ["cmd", "/c", str(base / "login.bat")]
+            flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+        try:
+            subprocess.Popen(command, cwd=str(base), creationflags=flags)
+        except OSError as exc:
+            QMessageBox.critical(self, "Không mở được Chrome", str(exc))
+            return
+        self.log.append_line(
+            "Đã mở Chrome để đăng nhập Facebook — đăng nhập trong cửa sổ đó.", "info")
+        self.session_label.setText("Đang chờ đăng nhập trong Chrome…")
+        self.notify.emit(
+            "Đăng nhập trong cửa sổ Chrome vừa mở; xong sẽ tự lưu phiên.", "info")
+        self._login_ticks = 0
+        self._login_timer.start()
+
+    def _poll_login(self) -> None:
+        """Theo dõi tệp phiên để cập nhật giao diện ngay khi đăng nhập xong."""
+        from app_paths import auth_file
+
+        self._login_ticks += 1
+        path = auth_file()
+        if path.is_file() and chrome_profile.summarize_auth_file(path).get("ok"):
+            self._login_timer.stop()
+            self.chrome_copy.setText(str(path))
+            self.log.append_line(f"Đã lưu phiên đăng nhập: {path}", "success")
+            self.check_session()
+        elif self._login_ticks > 150:
+            self._login_timer.stop()
+            self.session_label.setText(
+                "Chưa thấy phiên mới — hoàn tất đăng nhập rồi bấm Kiểm tra phiên Chrome.")
+
     def pick_copy(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Chọn thư mục bản sao profile Chrome")
         if path:
@@ -299,6 +357,7 @@ class CollectPage(QWidget):
 
         self.run_button.setEnabled(False)
         self.check_button.setEnabled(False)
+        self.login_button.setEnabled(False)
         self.pause_button.setEnabled(True)
         self.resume_button.setEnabled(False)
         self.stop_button.setEnabled(True)
@@ -449,6 +508,7 @@ class CollectPage(QWidget):
     def _stop(self) -> None:
         self.run_button.setEnabled(True)
         self.check_button.setEnabled(True)
+        self.login_button.setEnabled(True)
         self.pause_button.setEnabled(False)
         self.resume_button.setEnabled(False)
         self.stop_button.setEnabled(False)

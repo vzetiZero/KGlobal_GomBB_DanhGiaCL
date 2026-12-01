@@ -86,15 +86,27 @@ Chrome (máy A) → giải mã cookies → .auth\facebook.json (JSON thuần)
 
 ## 5. Cách tạo phiên di động
 
-Trên máy có Chrome đã đăng nhập Facebook:
+Trên máy có Chrome đã đăng nhập Facebook, chạy một trong hai cách:
+
+```bat
+login.bat --from-chrome
+```
+
+hoặc mở Chrome riêng của công cụ rồi đăng nhập (dùng cho máy mới):
+
+```bat
+login.bat
+```
+
+Cả hai đều ghi `.auth\facebook.json`. Tệp sinh ra chứa cookies `c_user`, `xs`,
+`datr`. Đây là **chìa khoá tài khoản** — đối xử như mật khẩu.
+
+Đường cũ (bản sao Chrome qua VSS) vẫn dùng được khi có shadow copy:
 
 ```powershell
 .venv\Scripts\python.exe -m ffi.copy_chrome
 .venv\Scripts\python.exe -m ffi.export_auth --chrome-copy "%LOCALAPPDATA%\Temp\opencode\ffi-chrome"
 ```
-
-Tệp `.auth\facebook.json` sinh ra chứa cookies `c_user`, `xs`, `datr`.
-Đây là **chìa khoá tài khoản** — đối xử như mật khẩu.
 
 ## 6. Thứ tự tìm cấu hình khi chạy
 
@@ -111,7 +123,7 @@ Khi chạy từ mã nguồn, cả hai trỏ về gốc dự án.
 
 | Rủi ro | Dấu hiệu | Xử lý |
 |---|---|---|
-| Phiên hết hạn | `--self-check` báo phiên không hợp lệ | Tạo lại `.auth` trên máy có Chrome |
+| Phiên hết hạn | `--self-check` báo phiên không hợp lệ | Chạy `login.bat` (hoặc `DANG-NHAP.bat` trong bản di động) |
 | Máy đích không có Chrome | `chrome_found: false` | Cài Google Chrome |
 | Tài khoản AI hết số dư | HTTP 402 `INSUFFICIENT_BALANCE` | Nạp tiền / đổi key |
 | Thiếu quyền ghi | Lỗi khi lưu báo cáo | Chạy ở thư mục người dùng ghi được |
