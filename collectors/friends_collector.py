@@ -285,7 +285,11 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
 
     with sync_playwright() as pw:
         status("Đang mở Chrome" + (" ẩn" if headless else " có cửa sổ") + "…")
-        browser = pw.chromium.launch(channel="chrome", headless=headless)
+        from collectors import devtools
+
+        # FFI_DEVTOOLS_PORT bật cổng CDP cho chrome-devtools-mcp (mặc định tắt).
+        browser = pw.chromium.launch(channel="chrome", headless=headless,
+                                     args=devtools.launch_args())
         context = browser.new_context(storage_state=state, viewport={"width": 1400, "height": 950})
         page = context.new_page()
         context.set_default_timeout(60000)

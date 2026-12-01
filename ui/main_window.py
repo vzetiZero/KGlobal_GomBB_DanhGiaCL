@@ -9,7 +9,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (
     QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
-    QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from services import importer
@@ -137,7 +137,7 @@ class MainWindow(QMainWindow):
         for name, page_class in NAV:
             page = page_class()
             self.pages[name] = page
-            self.stack.addWidget(page)
+            self.stack.addWidget(self._wrap_scroll(page))
             if hasattr(page, "report_ready"):
                 page.report_ready.connect(self.adopt_report)
             if hasattr(page, "notify"):
@@ -150,6 +150,32 @@ class MainWindow(QMainWindow):
         self.toasts = ToastManager(self)
         self.statusBar().showMessage("Sẵn sàng")
         self.load_latest(silent=True)
+
+    def _wrap_scroll(self, page: QWidget) -> QScrollArea:
+        """Bọc mỗi trang trong vùng cuộn để co giãn theo mọi kích thước màn hình.
+
+        Nội dung luôn khớp bề ngang khung nhìn (widgetResizable) và tự hiện
+        thanh cuộn dọc khi cao hơn màn hình, nên phần dưới (log, ghi chú)
+        không còn bị cắt trên máy có độ phân giải thấp.
+        """
+        scroll = QScrollArea()
+        scroll.setObjectName("PageScroll")
+        scroll.setWidget(page)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        # Không dùng setStyleSheet("background:transparent") không selector trên
+        # viewport: quy tắc đó lan xuống mọi widget con và xoá nền nút Primary.
+        scroll.viewport().setObjectName("PageViewport")
+        return scroll
+
+    def current_page(self) -> QWidget | None:
+        """Trang đang hiển thị (đã bỏ lớp QScrollArea bọc ngoài)."""
+        current = self.stack.currentWidget()
+        if isinstance(current, QScrollArea):
+            return current.widget()
+        return current
 
     def resizeEvent(self, event) -> None:
         """Giữ toast ở góc phải khi cửa sổ đổi kích thước."""

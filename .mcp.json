@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "chrome-devtools": {
+      "type": "stdio",
+      "command": "cmd",
+      "args": [
+        "/c", "npx", "-y", "chrome-devtools-mcp@latest",
+        "--browserUrl", "http://127.0.0.1:9333",
+        "--redactNetworkHeaders",
+        "--no-usage-statistics",
+        "--no-performance-crux"
+      ]
+    },
+    "chrome-devtools-isolated": {
+      "type": "stdio",
+      "command": "cmd",
+      "args": [
+        "/c", "npx", "-y", "chrome-devtools-mcp@latest",
+        "--isolated",
+        "--headless",
+        "--viewport", "1400x950",
+        "--no-usage-statistics",
+        "--no-performance-crux"
+      ]
+    }
+  }
+}

@@ -218,9 +218,15 @@ def summarize(results: list[dict]) -> dict:
 
 
 def main() -> int:
+    # Khi stdout bị chuyển hướng (pipe, log, Task Scheduler) Windows dùng cp1252:
+    # in tiếng Việt / tên hồ sơ sẽ UnicodeEncodeError sau khi đã thu thập xong.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     parser = argparse.ArgumentParser(description="FFI live pipeline")
-    parser.add_argument("--chrome-copy", required=True, help="Bản sao thư mục User Data của Chrome")
-    parser.add_argument("--profile", default="Default")
+    parser.add_argument("--chrome-copy", required=True, help="Bản sao thư mục User Data của Chrome, hoặc tệp .json phiên đã xuất")
     parser.add_argument("--url", required=True)
     parser.add_argument("--limit", type=int, default=3000)
     parser.add_argument("--enrich", type=int, default=40, help="Số hồ sơ mở trực tiếp để đọc chỉ số")
@@ -231,9 +237,14 @@ def main() -> int:
     parser.add_argument("--ai-model", default="gpt-6.2-astra")
     parser.add_argument("--target", type=int, default=None,
                         help="Tổng số bạn bè kỳ vọng khi trang không hiển thị rõ")
-    parser.add_argument("--max-rounds", type=int, default=0,
-                        help="Giới hạn số vòng cuộn (0 = không giới hạn)")
+    parser.add_argument("--devtools-port", type=int, default=None, metavar="PORT",
+                        help="Mở cổng CDP 127.0.0.1:PORT để chrome-devtools-mcp gắn vào (chẩn đoán)")
     args = parser.parse_args()
+    if args.devtools_port:
+        from collectors import devtools
+
+        devtools.enable(args.devtools_port)
+        print(f"DevTools: {devtools.browser_url()} (chrome-devtools-mcp --browserUrl)", flush=True)
     result = run(args.chrome_copy, args.url, args.limit, args.enrich, Path(args.out),
                  headless=args.headless, target_override=args.target)
     if args.ai:
@@ -247,7 +258,8 @@ def main() -> int:
         Path(result["json"]).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         result["ai_groups"] = len(summary["groups"])
     print(json.dumps(result, ensure_ascii=False))
-    return 0
+    # Không có hồ sơ nào thì trả mã lỗi để collect.bat (errorlevel) báo thất bại.
+    return 0 if result["summary"].get("profiles") else 1
 
 
 if __name__ == "__main__":

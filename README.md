@@ -31,7 +31,25 @@ PySide6 · Playwright · Chrome thật · Python 3.12 · Excel/CSV/JSON · AI t�
 install.bat
 ```
 
-Tạo `.venv`, cài phụ thuộc, cài Chromium, tạo bản sao profile Chrome qua VSS.
+Tạo `.venv`, cài phụ thuộc, cài Chromium engine. Bước cuối kiểm tra phiên đăng
+nhập theo thứ tự: `.auth\facebook.json` có sẵn → Chrome đang đăng nhập trên máy
+→ hỏi bạn có muốn mở Chrome để đăng nhập ngay.
+
+## Đăng nhập Facebook
+
+Máy mới (hoặc bản mã nguồn mới) **cần một lần đăng nhập**. Hai cách:
+
+```bat
+login.bat               :: mở Chrome, đăng nhập, tự lưu .auth\facebook.json
+login.bat --from-chrome :: nhập phiên từ Chrome đang dùng (đóng Chrome trước)
+login.bat --check       :: kiểm tra phiên hiện có
+login.bat --force       :: đăng nhập lại
+```
+
+Hoặc chép `.auth\facebook.json` từ máy đã đăng nhập sang cùng thư mục. Tệp là
+`storage_state` JSON thuần, không phụ thuộc DPAPI, nên dùng được trên máy khác
+khi phiên còn hiệu lực. Trong giao diện, màn hình **Thu thập Chrome** có nút
+**Đăng nhập Facebook…**.
 
 ## Chạy
 
@@ -46,7 +64,7 @@ Thủ công:
 py -3.12 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe -m playwright install chromium
-.venv\Scripts\python.exe -m ffi.copy_chrome
+.venv\Scripts\python.exe main.py --login
 .venv\Scripts\python.exe main.py
 ```
 
@@ -60,12 +78,22 @@ Tạo `dist\FFI-Portable\` tự chứa: exe, giao diện, engine, `vilao.key`,
 `.auth\facebook.json`, tài liệu. Chép cả thư mục sang máy khác chạy được,
 không cần Python. Máy đích chỉ cần **Google Chrome**.
 
+Phiên hết hạn trên máy đích: nháy đúp `DANG-NHAP.bat` (exe `--login`) để mở
+Chrome đăng nhập lại, hoặc chép đè `.auth\facebook.json` mới.
+
 Kiểm tra trước khi dùng: nháy đúp `KIEM-TRA.bat` (hoặc `--self-check`).
 
 Vì sao không kèm `Local State` + `Cookies` của Chrome: cookie mã hoá bằng
 DPAPI gắn với (tài khoản Windows + máy), chép sang máy khác không giải mã
 được. Bản build dùng `.auth\facebook.json` (JSON thuần) nên di động được.
 Chi tiết: `docs/BAN_BUILD_DI_DONG.md`.
+
+## Chẩn đoán bằng Chrome DevTools MCP
+
+`.mcp.json` khai báo [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp)
+cho Claude Code. Chạy thu thập với `--devtools-port 9333` (hoặc
+`FFI_DEVTOOLS_PORT=9333`), AI gắn vào đúng Chrome đang thu thập để xem
+GraphQL, console, DOM. Mặc định tắt. Chi tiết: `docs/CHROME_DEVTOOLS_MCP.md`.
 
 ## Mười màn hình
 
@@ -108,6 +136,7 @@ Chi tiết chẩn đoán: [`docs/CHAN_DOAN_MAT_DU_LIEU.md`](docs/CHAN_DOAN_MAT_D
 | [`docs/THEME.md`](docs/THEME.md) | Hướng dẫn sửa giao diện theo unslop |
 | [`docs/BAO_CAO_TONG_HOP.md`](docs/BAO_CAO_TONG_HOP.md) | Tổng hợp dự án |
 | [`docs/KIEM_THU_THUC_TE.md`](docs/KIEM_THU_THUC_TE.md) | Kết quả kiểm thử thật |
+| [`docs/CHROME_DEVTOOLS_MCP.md`](docs/CHROME_DEVTOOLS_MCP.md) | Chẩn đoán bằng chrome-devtools-mcp (AI xem network/console/DOM) |
 
 ## Kiểm thử
 
@@ -117,19 +146,21 @@ Chi tiết chẩn đoán: [`docs/CHAN_DOAN_MAT_DU_LIEU.md`](docs/CHAN_DOAN_MAT_D
 .venv\Scripts\python.exe tests\live_control.py
 ```
 
-**100 unittest** + GUI smoke test 10 màn hình + kiểm thử Dừng/Tạm dừng trên
+**125 unittest** + GUI smoke test 10 màn hình + kiểm thử Dừng/Tạm dừng trên
 dữ liệu thật.
 
 ## Cấu trúc
 
 ```text
 facebook_friend_intelligence/
-├── main.py                 Điểm khởi động
+├── main.py                 Điểm khởi động (+ --login)
+├── install.bat             Cài đặt + kiểm tra phiên
+├── login.bat               Đăng nhập Facebook, lưu .auth\facebook.json
 ├── ui/                     10 màn hình, theme, widget, toast
 ├── services/               scoring, importer, ai_summary, excel_export
 ├── collectors/             chrome_profile, friends_collector, profile_signals, run_control
-├── ffi/                    pipeline, copy_chrome
-├── tests/                  100 test + smoke + live
+├── ffi/                    pipeline, login, copy_chrome, export_auth
+├── tests/                  125 test + smoke + live
 ├── tools/diagnostics/      Script chẩn đoán (không chạy trong CI)
 ├── legacy_demo/            Bản demo Tkinter cũ, giữ tham chiếu
 └── docs/                   Tài liệu

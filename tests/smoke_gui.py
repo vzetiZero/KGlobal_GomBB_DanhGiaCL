@@ -17,6 +17,12 @@ state = {"ok": False, "detail": ""}
 
 
 def main() -> int:
+    # Console Windows mặc định cp1252 không in được tiếng Việt → lỗi khi báo kết quả.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     app = QApplication([])
     apply_theme(app)
     window = MainWindow()
@@ -33,7 +39,8 @@ def main() -> int:
             for index, (name, _) in enumerate(NAV):
                 window.nav.setCurrentRow(index)
                 app.processEvents()
-                assert window.stack.currentWidget() is window.pages[name], name
+                # Mỗi trang được bọc trong QScrollArea; so sánh trang bên trong.
+                assert window.current_page() is window.pages[name], name
 
             # Thứ tự menu: Thu thập Chrome đứng trước Nhập dữ liệu.
             names = [name for name, _ in NAV]
@@ -45,6 +52,11 @@ def main() -> int:
             app.processEvents()
             high = database.paged.pager.total
             assert high <= rows
+            if high == 0:
+                # Báo cáo mới có thể chưa có hồ sơ tầm ảnh hưởng cao; kiểm tra toàn bộ.
+                database.filters.reach.setCurrentIndex(database.filters.reach.findData(""))
+                app.processEvents()
+                high = database.paged.pager.total
             database.paged.table.selectRow(0)
             database.show_detail()
             assert database.detail.toPlainText().strip(), "Chi tiết trống"

@@ -72,6 +72,43 @@ class AuthFileTests(unittest.TestCase):
         self.assertEqual(state.get("cookies"), [])
 
 
+class LoginHelperTests(unittest.TestCase):
+    """Phần thuần của ffi.login: lọc cookies, ghi tệp phiên, kiểm tra."""
+
+    def test_facebook_cookies_filters_other_domains(self):
+        from ffi import login
+
+        cookies = [cookie("c_user"), {**cookie("other"), "domain": ".example.com"}]
+        filtered = login.facebook_cookies(cookies)
+        self.assertEqual([item["name"] for item in filtered], ["c_user"])
+
+    def test_write_auth_rejects_missing_login(self):
+        from ffi import login
+
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(RuntimeError):
+                login.write_auth(Path(folder) / "facebook.json", [cookie("datr")])
+
+    def test_write_auth_roundtrip_keeps_only_facebook(self):
+        from ffi import login
+
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / ".auth" / "facebook.json"
+            result = login.write_auth(out, [
+                cookie("c_user"), cookie("xs"),
+                {**cookie("tracker"), "domain": ".example.com"},
+            ])
+            self.assertEqual(result["cookies"], 2)
+            self.assertTrue(chrome_profile.summarize_auth_file(out)["ok"])
+
+    def test_check_missing_file(self):
+        from ffi import login
+
+        with tempfile.TemporaryDirectory() as folder:
+            health = login.check(Path(folder) / "nope.json")
+            self.assertFalse(health["ok"])
+
+
 class ExportTests(unittest.TestCase):
     def test_export_writes_portable_file(self):
         from ffi import export_auth
