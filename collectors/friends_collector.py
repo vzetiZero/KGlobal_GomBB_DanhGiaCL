@@ -241,6 +241,74 @@ def _picture_of(node: dict) -> str:
     return ""
 
 
+_ALL_FRIENDS_TAB = ("tất cả bạn bè", "all friends")
+_FOLLOWERS_TAB = ("người theo dõi", "followers")
+_FOLLOWING_TAB = ("đang theo dõi", "following")
+
+
+def friends_list_hidden(page_text: str, displayed_total: int | None) -> bool:
+    """Nhận diện tab Bạn bè bị ẩn với người xem hiện tại.
+
+    Khi chủ profile ẩn danh sách bạn bè, tab Bạn bè chỉ còn "Người theo dõi" và
+    "Đang theo dõi", không có "Tất cả bạn bè" và không có dòng "N người bạn".
+    """
+    if displayed_total:
+        return False
+    low = (page_text or "").lower()
+    if any(key in low for key in _ALL_FRIENDS_TAB):
+        return False
+    return any(k in low for k in _FOLLOWERS_TAB) and any(k in low for k in _FOLLOWING_TAB)
+
+
+#: Số vòng chờ thêm sau khi Facebook đã báo has_next_page=false (phòng phản hồi
+#: cuối đến trễ). Nhỏ hơn nhiều so với idle_rounds nên tài khoản nhỏ xong nhanh.
+END_GRACE_ROUNDS = 8
+
+
+def idle_stop_reason(idle: int, idle_rounds: int, has_next_page: bool | None) -> str | None:
+    """Quyết định có dừng cuộn không, theo số vòng không có hồ sơ mới.
+
+    - ``has_next_page is False``: Facebook báo hết → dừng sau ``END_GRACE_ROUNDS``.
+    - ``has_next_page is True``: còn trang → cho cuộn tới ``2 × idle_rounds``.
+    - Không rõ (``None``): dừng sau ``idle_rounds`` như trước.
+    Luôn trả về một lý do khi idle đủ lớn, nên vòng lặp chắc chắn kết thúc.
+    """
+    if has_next_page is False and idle >= min(idle_rounds, END_GRACE_ROUNDS):
+        return "end_of_list"
+    if has_next_page is True:
+        return "stalled" if idle >= idle_rounds * 2 else None
+    return "exhausted" if idle >= idle_rounds else None
+
+
+def friends_page_info(payload) -> dict | None:
+    """Đọc ``page_info`` của danh sách bạn bè (``pageItems`` hoặc ``edges``).
+
+    Trả ``{"has_next_page": bool, "end_cursor": str}`` của trang cuối gặp được,
+    hoặc ``None`` nếu payload không có. Chỉ nên gọi cho payload đã có hồ sơ bạn
+    bè, để không lẫn ``page_info`` của các query khác trên trang.
+    """
+    result: dict | None = None
+
+    def visit(node, depth: int = 0) -> None:
+        nonlocal result
+        if depth > 40:
+            return
+        if isinstance(node, dict):
+            info = node.get("page_info")
+            if (isinstance(info, dict) and isinstance(info.get("has_next_page"), bool)
+                    and ("edges" in node or "pageItems" in node or "items" in node)):
+                result = {"has_next_page": info["has_next_page"],
+                          "end_cursor": info.get("end_cursor") or ""}
+            for value in node.values():
+                visit(value, depth + 1)
+        elif isinstance(node, list):
+            for value in node:
+                visit(value, depth + 1)
+
+    visit(payload)
+    return result
+
+
 def collect_friends(profile_url: str, state: dict, limit: int = 5000,
                     on_progress: Callable[[int, str], None] | None = None,
                     should_stop: Callable[[], bool] | None = None,
@@ -276,6 +344,10 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
         "displayed_total": None, "complete": False, "missing": None,
         "max_rounds": max_rounds, "idle_rounds": idle_rounds,
         "payloads_skipped": 0, "dom_cards": 0, "page_height": 0,
+        # Tín hiệu phân trang từ chính payload danh sách bạn bè:
+        # None = chưa thấy, True = Facebook báo còn trang, False = hết danh sách.
+        "friend_payloads": 0, "has_next_page": None, "end_cursor_seen": False,
+        "friends_hidden": False,
         "strategy": "pagedown+wheel+scrollend, delay=%dms" % scroll_delay_ms,
     }
 
@@ -301,8 +373,17 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
             if not body or len(body) > 20_000_000:
                 meta["payloads_skipped"] += 1
                 return
+            if meta.get("friends_hidden"):
+                return
             for document in _json_documents(body):
-                for record in friend_records(document):
+                records = friend_records(document)
+                if records:
+                    meta["friend_payloads"] += 1
+                    info = friends_page_info(document)
+                    if info is not None:
+                        meta["has_next_page"] = info["has_next_page"]
+                        meta["end_cursor_seen"] = bool(info["end_cursor"])
+                for record in records:
                     if record["id"] in found:
                         continue
                     if len(found) >= limit:
@@ -323,6 +404,12 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
             meta["displayed_total"] = parse_friend_total(snapshot.get("text", ""))
         except Exception:
             meta["displayed_total"] = None
+        try:
+            page_text = page.inner_text("body")[:40000]
+        except Exception:
+            page_text = ""
+        meta["friends_hidden"] = (not target_override
+                                  and friends_list_hidden(page_text, meta["displayed_total"]))
         if target_override:
             # Cho phép người dùng/CLI chỉ định tổng số khi trang không hiển thị rõ.
             meta["displayed_total"] = target_override
@@ -335,14 +422,29 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
         else:
             status("Không đọc được tổng số bạn bè hiển thị; sẽ cuộn đến khi hết dữ liệu")
 
+        if meta["friends_hidden"]:
+            # Tab Bạn bè chỉ có Người theo dõi / Đang theo dõi: Facebook không cho
+            # phiên này xem danh sách bạn bè. Hồ sơ bắt được lúc tải trang thuộc
+            # danh sách theo dõi/bạn chung, không phải bạn bè -> không đưa vào.
+            meta["discarded_records"] = len(found)
+            found.clear()
+            meta["stop_reason"] = "friends_hidden"
+            status("Danh sách bạn bè của profile này bị ẩn với tài khoản đang đăng nhập "
+                   "(tab Bạn bè chỉ có Người theo dõi / Đang theo dõi). Cần đăng nhập bằng "
+                   "tài khoản xem được danh sách, ví dụ chính chủ profile.")
+
         page.mouse.move(760, 540)
         page.wait_for_timeout(800)
 
         idle = 0
         round_index = 0
-        last_responses = 0
         crashed = False
+        # Trần an toàn tuyệt đối: dù logic dừng có thay đổi, vòng cuộn không bao
+        # giờ chạy quá mức này. Chỉ áp dụng khi caller không tự đặt max_rounds.
+        absolute_cap = max(idle_rounds * 6, (target or 0) * 4, 600)
         while True:
+            if meta["friends_hidden"]:
+                break
             if should_stop and should_stop():
                 meta["stopped_early"] = True
                 meta["stop_reason"] = "callback"
@@ -366,6 +468,11 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
                 meta["complete"] = True
                 break
             if max_rounds and round_index >= max_rounds:
+                break
+            if not max_rounds and round_index >= absolute_cap:
+                meta["stopped_early"] = True
+                meta["stop_reason"] = "safety_cap"
+                status(f"Chạm trần an toàn {absolute_cap} vòng — kết thúc để tránh lặp vô hạn")
                 break
 
             round_index += 1
@@ -406,17 +513,29 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
                 suffix = f"/{target}" if target else ""
                 on_progress(len(found), f"Vòng {round_index} — {len(found)}{suffix} hồ sơ")
 
-            # Dừng thật sự: không còn phản hồi GraphQL mang dữ liệu mới.
-            # Chiều cao trang là tín hiệu sai — trang luôn cao, nên vòng lặp
-            # từng chạy hàng nghìn vòng. Dùng số phản hồi GraphQL thay vào đó.
-            if idle >= idle_rounds:
-                if meta["graphql_responses"] <= last_responses:
-                    status(f"Không còn dữ liệu mới sau {idle} vòng, "
-                           f"{meta['graphql_responses']} phản hồi GraphQL — kết thúc")
-                    meta["stop_reason"] = "exhausted"
-                    break
-                last_responses = meta["graphql_responses"]
-                idle = 0
+            # Dừng thật sự: đã qua `idle_rounds` vòng liên tiếp KHÔNG có hồ sơ
+            # bạn bè MỚI. Trước đây điều kiện thoát dựa vào tổng
+            # `graphql_responses`, nhưng mỗi lần cuộn Facebook bắn nhiều request
+            # /api/graphql không liên quan (telemetry, prefetch, UI) nên bộ đếm
+            # luôn tăng -> `graphql_responses <= last_responses` gần như không
+            # bao giờ đúng -> idle bị reset về 0 -> cuộn vô hạn khi tổng hiển
+            # thị lớn hơn số bạn bè thực sự liệt kê được (vd trang ghi 62 nhưng
+            # chỉ liệt kê 59). Nay chốt theo số hồ sơ mới (hữu hạn) nên luôn dừng.
+            # Thêm tín hiệu `has_next_page` từ payload bạn bè: hết danh sách thật
+            # thì dừng nhanh; Facebook báo còn trang thì cuộn thêm (có giới hạn).
+            reason = idle_stop_reason(idle, idle_rounds, meta["has_next_page"])
+            if reason:
+                progress = f"{len(found)}" + (f"/{target}" if target else "") + " hồ sơ"
+                messages = {
+                    "end_of_list": f"Facebook báo hết danh sách (has_next_page=false) — {progress}",
+                    "exhausted": f"Không còn hồ sơ mới sau {idle} vòng — {progress}",
+                    "stalled": (f"Facebook báo còn trang nhưng không tải thêm sau {idle} vòng"
+                                f" — {progress}"),
+                }
+                status(messages[reason] + f", {meta['friend_payloads']} payload bạn bè — kết thúc")
+                meta["stop_reason"] = reason
+                meta["plateau"] = True
+                break
 
         try:
             meta["final_url"] = page.url

@@ -191,6 +191,8 @@ def run(chrome_copy: str, profile_url: str, limit: int, enrich_limit: int,
     report["summary"]["displayed_total"] = meta.get("displayed_total")
     report["summary"]["complete"] = meta.get("complete", False)
     report["summary"]["missing"] = meta.get("missing")
+    report["summary"]["stop_reason"] = meta.get("stop_reason")
+    report["summary"]["friends_hidden"] = bool(meta.get("friends_hidden"))
     json_path = out_dir / f"ffi-report-{stamp}.json"
     csv_path = out_dir / f"ffi-report-{stamp}.csv"
     json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

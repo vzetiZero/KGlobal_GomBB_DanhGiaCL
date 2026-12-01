@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 from collectors import chrome_profile
 from ffi import pipeline
 from ui.feedback import LogView, ProgressPanel
+from ui.responsive import flow_container
 
 DEFAULT_URL = "https://www.facebook.com/profile.php?id=61594641522088"
 
@@ -131,7 +132,8 @@ class CollectPage(QWidget):
         for index, (caption, widget, extra) in enumerate(rows):
             label = QLabel(caption)
             label.setObjectName("RowLabel")
-            label.setMinimumWidth(210)
+            label.setMinimumWidth(150)
+            label.setWordWrap(True)
             grid.addWidget(label, index, 0)
             grid.addWidget(widget, index, 1)
             if extra:
@@ -142,7 +144,6 @@ class CollectPage(QWidget):
         grid.setColumnStretch(1, 1)
         layout.addWidget(card)
 
-        actions = QHBoxLayout()
         self.check_button = QPushButton("Kiểm tra phiên Chrome")
         self.check_button.clicked.connect(self.check_session)
         self.run_button = QPushButton("Bắt đầu thu thập")
@@ -158,14 +159,11 @@ class CollectPage(QWidget):
             button.setEnabled(False)
         self.clear_button = QPushButton("Xoá log")
         self.clear_button.clicked.connect(self.clear_log)
-        actions.addWidget(self.check_button)
-        actions.addWidget(self.run_button)
-        actions.addWidget(self.pause_button)
-        actions.addWidget(self.resume_button)
-        actions.addWidget(self.stop_button)
-        actions.addWidget(self.clear_button)
-        actions.addStretch()
-        layout.addLayout(actions)
+        # Hàng nút tự xuống dòng khi cửa sổ hẹp, không đẩy tràn ngang.
+        layout.addWidget(flow_container([
+            self.check_button, self.run_button, self.pause_button,
+            self.resume_button, self.stop_button, self.clear_button,
+        ]))
 
         self.session_label = QLabel("Chưa kiểm tra phiên.")
         self.session_label.setObjectName("PageSub")
@@ -188,7 +186,7 @@ class CollectPage(QWidget):
         log_header.addWidget(self.log_badge)
         log_layout.addLayout(log_header)
         self.log = LogView()
-        self.log.setMinimumHeight(240)
+        self.log.setMinimumHeight(160)
         log_layout.addWidget(self.log)
         layout.addWidget(log_card, 1)
 

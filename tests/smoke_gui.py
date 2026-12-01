@@ -24,6 +24,18 @@ def main() -> int:
 
     def check():
         try:
+            if not (window.report or {}).get("results"):
+                # Báo cáo mới nhất có thể rỗng (vd danh sách bạn bè bị ẩn): dùng báo cáo
+                # gần nhất có dữ liệu để kiểm giao diện.
+                import json as _json
+                for path in sorted((ROOT / "exports").glob("ffi-report-*.json"), reverse=True):
+                    try:
+                        if _json.loads(path.read_text(encoding="utf-8")).get("results"):
+                            window.load_path(path)
+                            app.processEvents()
+                            break
+                    except (OSError, ValueError):
+                        continue
             assert window.report is not None, "Không nạp được báo cáo JSON"
             rows = len(window.report["results"])
             assert rows > 0, "Báo cáo rỗng"
@@ -33,7 +45,26 @@ def main() -> int:
             for index, (name, _) in enumerate(NAV):
                 window.nav.setCurrentRow(index)
                 app.processEvents()
-                assert window.stack.currentWidget() is window.pages[name], name
+                # Mỗi màn hình được bọc trong vùng cuộn (giao diện co giãn).
+                assert window.stack.currentWidget().page is window.pages[name], name
+
+            # Cửa sổ nhỏ: thanh bên tự thu gọn, màn hình Thu thập cuộn được tới đáy.
+            window.resize(1000, 600)
+            app.processEvents()
+            assert window.sidebar_collapsed, "Thanh bên phải tự thu gọn khi cửa sổ hẹp"
+            window.nav.setCurrentRow(NAV.index(next(n for n in NAV if n[0] == "Thu thập Chrome")))
+            app.processEvents()
+            scroll = window.stack.currentWidget()
+            bar = scroll.verticalScrollBar()
+            bar.setValue(bar.maximum())
+            app.processEvents()
+            note_bottom = window.pages["Thu thập Chrome"].height()
+            assert bar.maximum() > 0 or note_bottom <= scroll.viewport().height(), \
+                "Màn hình thu thập bị cắt mà không cuộn được"
+            window.resize(1440, 900)
+            app.processEvents()
+            if window.width() > 1280:  # màn hình thật có thể nhỏ hơn 1440
+                assert not window.sidebar_collapsed, "Thanh bên phải mở lại khi cửa sổ rộng"
 
             # Thứ tự menu: Thu thập Chrome đứng trước Nhập dữ liệu.
             names = [name for name, _ in NAV]
@@ -45,6 +76,10 @@ def main() -> int:
             app.processEvents()
             high = database.paged.pager.total
             assert high <= rows
+            if high == 0:
+                # Báo cáo mới nhất không có hồ sơ HIGH: bỏ lọc để vẫn kiểm được chi tiết.
+                database.filters.reach.setCurrentIndex(0)
+                app.processEvents()
             database.paged.table.selectRow(0)
             database.show_detail()
             assert database.detail.toPlainText().strip(), "Chi tiết trống"

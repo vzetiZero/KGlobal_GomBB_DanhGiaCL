@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (
     QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
@@ -18,6 +18,7 @@ from ui.dashboard import DashboardPage
 from ui.database_page import DatabasePage
 from ui.feedback import ToastManager
 from ui.import_page import ImportPage
+from ui.responsive import COLLAPSE_BELOW, EXPAND_ABOVE, scrollable
 from ui.theme import ACCENT, BORDER, CARD, MUTED
 from ui.tools_pages import (AiPage, ClassificationPage, EvaluatorPage, ExportPage,
                             QualityPage, ReviewPage)
@@ -69,7 +70,11 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Facebook Friend Intelligence")
-        self.resize(1440, 900)
+        self._fit_to_screen()
+        self.setMinimumSize(760, 520)
+        self.sidebar_collapsed = False
+        self._auto_collapsed = False
+        self._full_names = [name for name, _ in NAV]
         self.report: dict | None = None
         self.current_source: str = ""
         self.pages: dict[str, QWidget] = {}
@@ -137,7 +142,8 @@ class MainWindow(QMainWindow):
         for name, page_class in NAV:
             page = page_class()
             self.pages[name] = page
-            self.stack.addWidget(page)
+            # Bọc trong vùng cuộn: màn hình thấp vẫn cuộn tới được tham số ở dưới.
+            self.stack.addWidget(scrollable(page))
             if hasattr(page, "report_ready"):
                 page.report_ready.connect(self.adopt_report)
             if hasattr(page, "notify"):
@@ -151,21 +157,46 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Sẵn sàng")
         self.load_latest(silent=True)
 
+    def _fit_to_screen(self) -> None:
+        """Mở cửa sổ vừa màn hình hiện tại thay vì cố định 1440×900."""
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            self.resize(1280, 800)
+            return
+        available = screen.availableGeometry()
+        width = min(1440, int(available.width() * 0.94))
+        height = min(900, int(available.height() * 0.92))
+        self.resize(width, height)
+        self.move(available.x() + (available.width() - width) // 2,
+                  available.y() + (available.height() - height) // 2)
+
     def resizeEvent(self, event) -> None:
-        """Giữ toast ở góc phải khi cửa sổ đổi kích thước."""
+        """Giữ toast ở góc phải; tự thu gọn thanh bên khi cửa sổ hẹp."""
         super().resizeEvent(event)
         if getattr(self, "toasts", None):
             self.toasts._layout()
+        if not hasattr(self, "nav"):
+            return
+        width = event.size().width()
+        if width < COLLAPSE_BELOW and not self.sidebar_collapsed:
+            self.set_nav_collapsed(True)
+            self._auto_collapsed = True
+        elif width > EXPAND_ABOVE and self.sidebar_collapsed and self._auto_collapsed:
+            self.set_nav_collapsed(False)
+            self._auto_collapsed = False
 
     def toast(self, message: str, kind: str = "info") -> None:
         """Hiển thị panel nổi, không chặn thao tác."""
         self.toasts.show(message, kind)
 
     def toggle_nav(self) -> None:
-        """Thu gọn sidebar còn icon chữ cái đầu, hoặc mở rộng lại."""
-        collapsed = self.sidebar.width() > 90
+        """Nút ‹/›: người dùng chủ động thu gọn hoặc mở rộng thanh bên."""
+        self._auto_collapsed = False
+        self.set_nav_collapsed(not self.sidebar_collapsed)
+
+    def set_nav_collapsed(self, collapsed: bool) -> None:
+        """Thu gọn sidebar còn icon, hoặc mở rộng lại."""
         if collapsed:
-            self._full_names = [name for name, _ in NAV]
             self.sidebar.setFixedWidth(64)
             for index, name in enumerate(self._full_names):
                 self.nav.item(index).setText(ICONS.get(name, name[0]))
@@ -196,7 +227,7 @@ class MainWindow(QMainWindow):
             self.breadcrumb.show()
             self.open_button.show()
             self.latest_button.show()
-        self.sidebar_collapsed = not collapsed
+        self.sidebar_collapsed = collapsed
 
     def change_page(self, index: int) -> None:
         if 0 <= index < self.stack.count():

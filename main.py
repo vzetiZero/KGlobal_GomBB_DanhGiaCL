@@ -127,11 +127,31 @@ def main() -> int:
                         help="Chạy thử thu thập headless rồi thoát (kiểm chứng bản build)")
     parser.add_argument("--ai-test", action="store_true",
                         help="Gọi thử API AI bằng dữ liệu mẫu rồi thoát")
+    parser.add_argument("--login", action="store_true",
+                        help="Mở Chrome để đăng nhập Facebook rồi lưu phiên (.auth/facebook.json)")
+    parser.add_argument("--login-timeout", type=int, default=300,
+                        help="Số giây chờ đăng nhập khi dùng --login")
     parser.add_argument("--limit", type=int, default=30, help="Giới hạn hồ sơ khi chạy thử")
     args = parser.parse_args()
 
     if args.self_check:
         return self_check()
+
+    if args.login:
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+        import app_paths
+        from ffi import login as login_mod
+
+        health = login_mod.capture_login(app_paths.auth_file(), timeout_s=args.login_timeout)
+        print(json.dumps(health, ensure_ascii=False, indent=2))
+        if health.get("ok"):
+            print(f"\nĐÃ LƯU PHIÊN: {app_paths.auth_file()}")
+            return 0
+        print("\nĐĂNG NHẬP THẤT BẠI:", health.get("reason"))
+        return 2
 
     if args.ai_test:
         return ai_test()

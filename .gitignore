@@ -38,3 +38,6 @@ build/
 dist/
 *.spec
 exports/_selfcheck/
+
+# Log kiểm thử và thông điệp commit tạm (có thể chứa thông tin phiên)
+logs/

@@ -31,7 +31,14 @@ PySide6 · Playwright · Chrome thật · Python 3.12 · Excel/CSV/JSON · AI t�
 install.bat
 ```
 
-Tạo `.venv`, cài phụ thuộc, cài Chromium, tạo bản sao profile Chrome qua VSS.
+Tạo/ sửa `.venv`, cài phụ thuộc, cài Chromium, rồi thử tạo bản sao profile
+Chrome qua VSS. Bước sao chép profile là **tùy chọn**: nếu Chrome đang mở hoặc
+máy không bật VSS, installer vẫn hoàn tất và chỉ cảnh báo. Làm lại sau bằng:
+
+```bat
+:: đóng hoàn toàn Chrome trước
+.venv\Scripts\python.exe -m ffi.copy_chrome
+```
 
 ## Chạy
 

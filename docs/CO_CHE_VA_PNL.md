@@ -48,7 +48,7 @@ Nguyên tắc xuyên suốt: **chỉ đọc phần giao diện thực sự hiể
 
 | Thành phần | File | Cơ chế |
 |---|---|---|
-| Sao chép profile | `ffi/copy_chrome.py` | Volume Shadow Copy của ổ C, đọc được cả khi Chrome đang mở |
+| Sao chép profile | `ffi/copy_chrome.py` | Volume Shadow Copy của ổ C, đọc được cả khi Chrome đang mở; tự tạo shadow nếu chưa có, fallback sao chép trực tiếp khi Chrome đã đóng |
 | Giải mã khoá chính | `collectors/chrome_profile.py` | `DPAPI` giải mã `os_crypt.encrypted_key` trong `Local State` |
 | Giải mã cookie | `collectors/chrome_profile.py` | `AES-256-GCM`, tách nonce 12B + cipher + tag 16B |
 | Chrome 130+ | `collectors/chrome_profile.py` | Bỏ tiền tố 32 byte `SHA256(host_key)` trước khi decode |

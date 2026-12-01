@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from collectors.friends_collector import (  # noqa: E402
-    friend_records, normalize_profile_url, parse_friend_total,
+    END_GRACE_ROUNDS, friend_records, friends_list_hidden, friends_page_info, idle_stop_reason,
+    normalize_profile_url, parse_friend_total,
 )
 
 
@@ -90,6 +91,59 @@ class PayloadTests(unittest.TestCase):
         payload = {"node": {"id": "999", "name": "Không phải người", "__typename": "Page"}}
         # Page vẫn có thể là người dùng tương tác, nhưng id 3 chữ số bị loại.
         self.assertEqual(friend_records(payload), [])
+
+
+class PageInfoTests(unittest.TestCase):
+    def test_reads_page_info_from_page_items(self):
+        info = friends_page_info(TIMELINE_PAYLOAD)
+        self.assertEqual(info, {"has_next_page": True, "end_cursor": "abc"})
+
+    def test_last_page_reports_no_next(self):
+        payload = {"data": {"pageItems": {"page_info": {"has_next_page": False, "end_cursor": None},
+                                          "edges": []}}}
+        self.assertEqual(friends_page_info(payload), {"has_next_page": False, "end_cursor": ""})
+
+    def test_ignores_page_info_without_list(self):
+        payload = {"data": {"page_info": {"has_next_page": True}}}
+        self.assertIsNone(friends_page_info(payload))
+
+    def test_no_page_info(self):
+        self.assertIsNone(friends_page_info(USER_PAYLOAD))
+
+
+class HiddenFriendsTests(unittest.TestCase):
+    def test_hidden_when_only_follow_tabs(self):
+        text = "Tất cả\nGiới thiệu\nBạn bè\nNgười theo dõi\nĐang theo dõi\nChưa có người theo dõi nào"
+        self.assertTrue(friends_list_hidden(text, None))
+
+    def test_visible_when_all_friends_tab(self):
+        text = "Bạn bè\nTất cả bạn bè\nNgười theo dõi\nĐang theo dõi"
+        self.assertFalse(friends_list_hidden(text, None))
+
+    def test_visible_when_total_shown(self):
+        self.assertFalse(friends_list_hidden("Người theo dõi Đang theo dõi", 62))
+
+    def test_english_ui(self):
+        self.assertTrue(friends_list_hidden("Friends\nFollowers\nFollowing", None))
+        self.assertFalse(friends_list_hidden("Friends\nAll friends\nFollowers\nFollowing", None))
+
+
+class IdleStopTests(unittest.TestCase):
+    def test_end_of_list_stops_fast(self):
+        self.assertIsNone(idle_stop_reason(END_GRACE_ROUNDS - 1, 45, False))
+        self.assertEqual(idle_stop_reason(END_GRACE_ROUNDS, 45, False), "end_of_list")
+
+    def test_unknown_uses_idle_rounds(self):
+        self.assertIsNone(idle_stop_reason(44, 45, None))
+        self.assertEqual(idle_stop_reason(45, 45, None), "exhausted")
+
+    def test_has_next_page_waits_longer_but_terminates(self):
+        self.assertIsNone(idle_stop_reason(45, 45, True))
+        self.assertIsNone(idle_stop_reason(89, 45, True))
+        self.assertEqual(idle_stop_reason(90, 45, True), "stalled")
+
+    def test_small_idle_rounds_grace(self):
+        self.assertEqual(idle_stop_reason(3, 3, False), "end_of_list")
 
 
 if __name__ == "__main__":
