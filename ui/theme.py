@@ -46,6 +46,9 @@ QPushButton:focus {{ border-color: {ACCENT}; outline: none; }}
 QPushButton#Primary {{ background: {ACCENT}; border-color: {ACCENT}; color: #ffffff; font-weight: 500; }}
 QPushButton#Primary:hover {{ background: #0a58b8; }}
 QPushButton:disabled {{ color: {FAINT}; border-color: #e5e9ee; background: {CARD}; }}
+QPushButton#Danger {{ background: {DANGER}; border-color: {DANGER}; color: #ffffff; font-weight: 500; }}
+QPushButton#Danger:hover {{ background: #82071e; color: #ffffff; }}
+QPushButton#Danger:disabled {{ background: #e8b4bc; border-color: #e8b4bc; color: #ffffff; }}
 QPushButton#Primary:disabled {{ background: #9fbfe6; border-color: #9fbfe6; color: #ffffff; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
     background: {CARD}; border: 1px solid {BORDER}; border-radius: 8px;

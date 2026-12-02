@@ -18,12 +18,14 @@ from ui.dashboard import DashboardPage
 from ui.database_page import DatabasePage
 from ui.feedback import ToastManager
 from ui.import_page import ImportPage
+from ui.settings_page import SettingsPage
 from ui.theme import ACCENT, BORDER, CARD, MUTED
 from ui.tools_pages import (AiPage, ClassificationPage, EvaluatorPage, ExportPage,
-                            QualityPage, ReviewPage)
+                            QualityPage, ReviewPage, _exports_path)
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPORTS = ROOT / "exports"
+# Cùng thư mục với Cấu hình/Xuất: cạnh .exe khi build, trong mã nguồn khi chạy rời.
+EXPORTS = _exports_path()
 
 NAV = [
     ("Tổng quan", DashboardPage),
@@ -36,6 +38,7 @@ NAV = [
     ("Phân nhóm", ClassificationPage),
     ("Duyệt kết quả", ReviewPage),
     ("Báo cáo & Xuất", ExportPage),
+    ("Cấu hình", SettingsPage),
 ]
 
 ICONS = {
@@ -49,6 +52,7 @@ ICONS = {
     "Phân nhóm": "❏",
     "Duyệt kết quả": "✓",
     "Báo cáo & Xuất": "⇡",
+    "Cấu hình": "⚒",
 }
 
 BREADCRUMB = {
@@ -62,6 +66,7 @@ BREADCRUMB = {
     "Phân nhóm": "Nhóm kết quả",
     "Duyệt kết quả": "Ghi đè nhãn",
     "Báo cáo & Xuất": "Excel · CSV · JSON",
+    "Cấu hình": "Dữ liệu và hệ thống",
 }
 
 
@@ -145,6 +150,9 @@ class MainWindow(QMainWindow):
             if isinstance(page, DatabasePage):
                 page.open_profile = lambda url: QDesktopServices.openUrl(QUrl(url))
         self.pages["Tiêu chí nghiệp vụ"].criteria_changed.connect(self.recompute)
+        settings = self.pages["Cấu hình"]
+        settings.is_busy = self.pages["Thu thập Chrome"].is_running
+        settings.data_cleared.connect(self.clear_data)
         self.nav.setCurrentRow(0)
 
         self.toasts = ToastManager(self)
@@ -274,6 +282,17 @@ class MainWindow(QMainWindow):
             f"{report.get('metadata', {}).get('source_name') or report.get('metadata', {}).get('profile_url') or '—'}")
         self.toast(f"Đã nạp báo cáo · {summary.get('profiles', 0)} hồ sơ", "success")
         self.nav.setCurrentRow(0)
+
+    def clear_data(self) -> None:
+        """Làm trống mọi màn hình sau khi Cấu hình xoá toàn bộ dữ liệu."""
+        empty = {"results": [], "summary": {}, "metadata": {}}
+        self.report = None
+        self.current_source = ""
+        for page in self.pages.values():
+            loader = getattr(page, "load", None)
+            if callable(loader):
+                loader(empty)
+        self.statusBar().showMessage("Đã xoá toàn bộ dữ liệu. Thu thập hoặc nhập dữ liệu mới.")
 
     def recompute(self, criteria: dict) -> None:
         """Chấm lại Business Fit với tiêu chí mới mà không ghi đè báo cáo gốc trên đĩa."""

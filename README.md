@@ -95,10 +95,14 @@ cho Claude Code. Chạy thu thập với `--devtools-port 9333` (hoặc
 `FFI_DEVTOOLS_PORT=9333`), AI gắn vào đúng Chrome đang thu thập để xem
 GraphQL, console, DOM. Mặc định tắt. Chi tiết: `docs/CHROME_DEVTOOLS_MCP.md`.
 
-## Mười màn hình
+## Mười một màn hình
 
 Tổng quan · Thu thập Chrome · Nhập dữ liệu · Cơ sở dữ liệu · Phân tích chất lượng ·
-Tiêu chí nghiệp vụ · Phân tích AI · Phân nhóm · Duyệt kết quả · Báo cáo & Xuất.
+Tiêu chí nghiệp vụ · Phân tích AI · Phân nhóm · Duyệt kết quả · Báo cáo & Xuất · Cấu hình.
+
+**Cấu hình** cho xem thư mục dữ liệu và **Xoá toàn bộ dữ liệu**: xoá vĩnh viễn báo cáo
+JSON/CSV/Excel trong `exports` (phải tích xác nhận và bấm Xoá vĩnh viễn). Phiên `.auth`
+và tệp đã xuất ra nơi khác được giữ nguyên.
 
 ## Điểm số
 
@@ -146,7 +150,7 @@ Chi tiết chẩn đoán: [`docs/CHAN_DOAN_MAT_DU_LIEU.md`](docs/CHAN_DOAN_MAT_D
 .venv\Scripts\python.exe tests\live_control.py
 ```
 
-**125 unittest** + GUI smoke test 10 màn hình + kiểm thử Dừng/Tạm dừng trên
+**133 unittest** + GUI smoke test 11 màn hình + kiểm thử Dừng/Tạm dừng trên
 dữ liệu thật.
 
 ## Cấu trúc
@@ -156,8 +160,8 @@ facebook_friend_intelligence/
 ├── main.py                 Điểm khởi động (+ --login)
 ├── install.bat             Cài đặt + kiểm tra phiên
 ├── login.bat               Đăng nhập Facebook, lưu .auth\facebook.json
-├── ui/                     10 màn hình, theme, widget, toast
-├── services/               scoring, importer, ai_summary, excel_export
+├── ui/                     11 màn hình, theme, widget, toast
+├── services/               scoring, importer, ai_summary, excel_export, data_store
 ├── collectors/             chrome_profile, friends_collector, profile_signals, run_control
 ├── ffi/                    pipeline, login, copy_chrome, export_auth
 ├── tests/                  125 test + smoke + live

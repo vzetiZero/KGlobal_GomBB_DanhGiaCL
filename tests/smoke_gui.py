@@ -90,6 +90,11 @@ def main() -> int:
             collect.log.append_line("Log thử", "info")
             assert collect.log.count == 1
 
+            # Cấu hình: chỉ đọc thống kê, không bấm xoá dữ liệu thật.
+            settings = window.pages["Cấu hình"]
+            assert settings.stats_label.text(), "Cấu hình không hiện thống kê"
+            assert not settings.clear_button.isEnabled(), "Nút xoá phải khoá khi chưa xác nhận"
+
             state["ok"] = True
             print(f"GUI_SMOKE_OK screens={len(NAV)} profiles={rows} high_reach={high} "
                   f"toast={len(window.toasts.active)}")
