@@ -1,7 +1,7 @@
 """Pipeline: Chrome profile → thu thập bạn bè → làm giàu → chấm điểm → báo cáo.
 
 Chạy thực tế:
-    python -m ffi.pipeline --chrome-copy "<bản sao profile>" --url <profile> --enrich 40
+    python -m ffi.pipeline --chrome-copy "<bản sao profile>" --url <profile> --enrich all
 
 Không in giá trị cookies. Mọi bước ghi lại nguồn và thời điểm.
 """
@@ -36,6 +36,30 @@ DEFAULT_CRITERIA = {
 }
 
 
+#: Đọc chỉ số toàn bộ bạn bè quét được trên profile (khớp số bạn bè thực tế).
+ENRICH_ALL = -1
+#: Thời gian trung bình mở một hồ sơ để đọc chỉ số (giây), dùng để ước tính.
+SECONDS_PER_PROFILE = 2.5
+
+
+def resolve_enrich(enrich_limit: int | None, collected: int) -> int:
+    """Số hồ sơ sẽ đọc chỉ số. ``None``/âm = toàn bộ bạn bè quét được."""
+    if enrich_limit is None or enrich_limit < 0:
+        return collected
+    return min(enrich_limit, collected)
+
+
+def parse_enrich(value: str) -> int:
+    """Tham số --enrich: số nguyên ≥ 0, hoặc ``all`` = toàn bộ bạn bè quét được."""
+    text = str(value).strip().lower()
+    if text in ("all", "tat-ca", "-1"):
+        return ENRICH_ALL
+    number = int(text)
+    if number < 0:
+        raise argparse.ArgumentTypeError("--enrich phải ≥ 0 hoặc 'all'")
+    return number
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -60,12 +84,15 @@ def export_csv(path: Path, rows: list[dict]) -> None:
             writer.writerow(safe)
 
 
-def run(chrome_copy: str, profile_url: str, limit: int, enrich_limit: int,
+def run(chrome_copy: str, profile_url: str, limit: int, enrich_limit: int | None,
         out_dir: Path, criteria: dict | None = None, headless: bool = False,
         on_event: Callable[[str, dict], None] | None = None,
         target_override: int | None = None,
         control=None) -> dict:
     """Chạy toàn bộ pipeline.
+
+    ``enrich_limit``: số hồ sơ mở đọc chỉ số; ``ENRICH_ALL`` (-1) hoặc ``None``
+    = toàn bộ bạn bè quét được trên profile, 0 = bỏ qua bước đọc chỉ số.
 
     ``on_event(kind, payload)`` phát tiến trình ngay khi có dữ liệu:
     - ``("status", {"message": str})``
@@ -110,10 +137,19 @@ def run(chrome_copy: str, profile_url: str, limit: int, enrich_limit: int,
                         "displayed_total": meta["displayed_total"]})
     emit("phase", {"name": f"Đã có {len(records)} hồ sơ — chuẩn bị đọc chỉ số", "percent": 45})
 
+    enrich_all = enrich_limit is None or enrich_limit < 0
+    enrich_limit = resolve_enrich(enrich_limit, len(records))
+    if enrich_limit:
+        minutes = max(1, round(enrich_limit * SECONDS_PER_PROFILE / 60))
+        scope = "toàn bộ bạn bè quét được" if enrich_all else "theo cấu hình"
+        emit("status", {"message": f"Đọc chỉ số {enrich_limit}/{len(records)} hồ sơ ({scope}), "
+                                   f"ước tính ~{minutes} phút",
+                        "enrich_total": enrich_limit})
+
     loaded = []
     if enrich_limit:
         pairs = [(r["id"], r["link"]) for r in records[:enrich_limit]]
-        total = min(enrich_limit, len(pairs))
+        total = len(pairs)
 
         def enriched(row: dict, index: int) -> None:
             emit("enrich", {
@@ -182,7 +218,8 @@ def run(chrome_copy: str, profile_url: str, limit: int, enrich_limit: int,
     uid = sources.source_uid(profile_url)
     report = {
         "metadata": {**meta, "source_uid": uid, "generated_at": now(), "health": health,
-                     "criteria": criteria, "enriched": min(enrich_limit, len(records)),
+                     "criteria": criteria, "enriched": enrich_limit,
+                     "enrich_mode": "all" if enrich_all else "fixed",
                      "scoring_version": scoring.SCORING_VERSION},
         "summary": summarize(results),
         "results": results,
@@ -229,7 +266,8 @@ def main() -> int:
     parser.add_argument("--chrome-copy", required=True, help="Bản sao thư mục User Data của Chrome, hoặc tệp .json phiên đã xuất")
     parser.add_argument("--url", required=True)
     parser.add_argument("--limit", type=int, default=3000)
-    parser.add_argument("--enrich", type=int, default=40, help="Số hồ sơ mở trực tiếp để đọc chỉ số")
+    parser.add_argument("--enrich", type=parse_enrich, default=ENRICH_ALL,
+                        help="Số hồ sơ mở đọc chỉ số; 'all' (mặc định) = toàn bộ bạn bè quét được, 0 = bỏ qua")
     parser.add_argument("--out", default=str(ROOT / "exports"))
     parser.add_argument("--headless", action="store_true",
                         help="Chạy Chrome ẩn, không hiện cửa sổ")

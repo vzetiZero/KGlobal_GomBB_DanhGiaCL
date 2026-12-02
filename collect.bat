@@ -21,7 +21,7 @@ if not exist "%SESSION%" (
 )
 
 echo [2/3] Collecting friends in headless Chrome (no window)...
-".venv\Scripts\python.exe" -m ffi.pipeline --headless --ai --chrome-copy "%SESSION%" --url "https://www.facebook.com/profile.php?id=61594641522088" --limit 2000 --enrich 40
+".venv\Scripts\python.exe" -m ffi.pipeline --headless --ai --chrome-copy "%SESSION%" --url "https://www.facebook.com/profile.php?id=61594641522088" --limit 2000 --enrich all
 if errorlevel 1 (
     echo Collection failed.
     pause

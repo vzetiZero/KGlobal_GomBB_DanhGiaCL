@@ -54,6 +54,7 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
     background: {CARD}; border: 1px solid {BORDER}; border-radius: 8px;
     padding: 4px 8px; min-height: 24px; color: {TEXT}; }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {ACCENT}; }}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {MUTED}; background: {BG}; }}
 QTableView {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 12px;
               gridline-color: #eef1f4; selection-background-color: #eaf1fb;
               selection-color: {TEXT}; }}

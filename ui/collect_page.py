@@ -119,10 +119,19 @@ class CollectPage(QWidget):
         self.enrich = QSpinBox()
         self.enrich.setRange(0, 5000)
         self.enrich.setValue(40)
+        self.enrich.setSpecialValueText("Không đọc chỉ số")
+        self._enrich_manual = 40
         self.enrich.setMinimumHeight(30)
         self.enrich.setAccelerated(True)
         self.enrich.setKeyboardTracking(False)
         self.enrich.setSingleStep(10)
+        # Mặc định đọc chỉ số đúng bằng số bạn bè quét được trên profile đó.
+        self.enrich_all = QCheckBox("Toàn bộ bạn bè quét được")
+        self.enrich_all.setToolTip(
+            "Số hồ sơ đọc chỉ số = số bạn bè thu được trên profile này. "
+            "Bỏ chọn để nhập số cố định.")
+        self.enrich_all.toggled.connect(self._on_enrich_all)
+        self.enrich_all.setChecked(True)
         self.expected_total = QSpinBox()
         self.expected_total.setRange(0, 5000)
         self.expected_total.setValue(0)
@@ -138,7 +147,7 @@ class CollectPage(QWidget):
             ("URL profile", self.profile_url, None),
             ("Phiên (thư mục Chrome hoặc .json)", self.chrome_copy, browse),
             ("Giới hạn hồ sơ", self.limit, None),
-            ("Số hồ sơ mở đọc chỉ số", self.enrich, None),
+            ("Số hồ sơ mở đọc chỉ số", self.enrich, self.enrich_all),
             ("Tổng bạn bè kỳ vọng", self.expected_total, None),
         ]
         for index, (caption, widget, extra) in enumerate(rows):
@@ -232,7 +241,24 @@ class CollectPage(QWidget):
         if self.enrich.value() > limit:
             self.enrich.setValue(limit)
 
+    def _on_enrich_all(self, checked: bool) -> None:
+        """Tích: ô số hiện "Bằng số bạn bè quét được"; bỏ tích: trả lại số đã nhập."""
+        self.enrich.blockSignals(True)
+        if checked:
+            if self.enrich.value() > 0:
+                self._enrich_manual = self.enrich.value()
+            self.enrich.setSpecialValueText("Bằng số bạn bè quét được")
+            self.enrich.setValue(0)
+        else:
+            self.enrich.setSpecialValueText("Không đọc chỉ số")
+            self.enrich.setValue(min(self._enrich_manual, self.enrich.maximum()))
+        self.enrich.blockSignals(False)
+        self.enrich.setEnabled(not checked)
+
     def _effective_enrich(self) -> int:
+        """Số hồ sơ đọc chỉ số; ``pipeline.ENRICH_ALL`` = toàn bộ bạn bè quét được."""
+        if self.enrich_all.isChecked():
+            return pipeline.ENRICH_ALL
         return min(self.enrich.value(), self.limit.value())
 
     def clear_log(self) -> None:
@@ -354,8 +380,10 @@ class CollectPage(QWidget):
         self.displayed_total = None
         self._update_badge()
         effective = self._effective_enrich()
+        enrich_text = ("toàn bộ bạn bè quét được" if effective == pipeline.ENRICH_ALL
+                       else str(effective))
         self.log.append_line(
-            f"Bắt đầu thu thập · giới hạn {self.limit.value()} · enrich {effective} · "
+            f"Bắt đầu thu thập · giới hạn {self.limit.value()} · đọc chỉ số {enrich_text} · "
             f"{'headless' if self.headless.isChecked() else 'có cửa sổ'}", "info")
         if effective > 60:
             minutes = max(1, round(effective * 2.5 / 60))
@@ -422,7 +450,10 @@ class CollectPage(QWidget):
             if payload.get("displayed_total"):
                 self.displayed_total = payload["displayed_total"]
         elif kind == "status":
-            self.log.append_line(payload.get("message", ""), "info")
+            long_enrich = (payload.get("enrich_total") or 0) > 60
+            self.log.append_line(payload.get("message", ""), "warning" if long_enrich else "info")
+            if payload.get("enrich_total"):
+                self.notify.emit(payload.get("message", ""), "warning" if long_enrich else "info")
             if payload.get("displayed_total"):
                 self.displayed_total = payload["displayed_total"]
 
