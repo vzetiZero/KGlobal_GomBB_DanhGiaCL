@@ -28,6 +28,15 @@ def default_session_path() -> str:
     return str(Path.home() / "AppData" / "Local" / "Temp" / "opencode" / "ffi-chrome")
 
 
+def _exports_dir() -> Path:
+    try:
+        from app_paths import exports_dir
+
+        return exports_dir()
+    except Exception:  # pragma: no cover - chạy rời khỏi dự án
+        return Path(pipeline.ROOT / "exports")
+
+
 class CollectWorker(QObject):
     """Chạy pipeline trong luồng nền và phát từng sự kiện về GUI."""
 
@@ -46,7 +55,7 @@ class CollectWorker(QObject):
         try:
             result = pipeline.run(
                 chrome_copy, url, limit, enrich,
-                Path(pipeline.ROOT / "exports"),
+                _exports_dir(),
                 headless=headless,
                 on_event=lambda kind, payload: self.event.emit(kind, payload),
                 target_override=target or None,

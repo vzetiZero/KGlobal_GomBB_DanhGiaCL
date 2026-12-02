@@ -1,7 +1,8 @@
 """Quản lý dữ liệu hồ sơ đã lưu trong thư mục exports (thống kê, xoá toàn bộ).
 
 Chỉ đụng tới tệp do ứng dụng tạo trong ``exports``: báo cáo ``*.json``,
-``*.csv``, ``*.xlsx``/``*.xls``, tệp tạm ``._*`` và thư mục ``_selfcheck``.
+``*.csv``, ``*.xlsx``/``*.xls``, tệp tạm ``._*``, thư mục ``_selfcheck`` và các
+thư mục theo profile nguồn ``uid-<UID>``.
 Không xoá ``.gitkeep``, không xoá phiên đăng nhập ``.auth`` hay cấu hình khác,
 và không đụng tới tệp người dùng đã xuất ra ngoài thư mục exports.
 """
@@ -13,6 +14,8 @@ from pathlib import Path
 DATA_SUFFIXES = {".json", ".csv", ".xlsx", ".xls"}
 DATA_DIRS = {"_selfcheck"}
 KEEP = {".gitkeep"}
+#: Thư mục dữ liệu theo profile nguồn (services.sources.UID_DIR_PREFIX).
+UID_PREFIX = "uid-"
 
 
 def _is_data_file(path: Path) -> bool:
@@ -30,7 +33,7 @@ def data_entries(exports_dir: Path) -> list[Path]:
     for path in sorted(exports_dir.iterdir()):
         if path.is_symlink():
             continue  # không theo liên kết ra ngoài thư mục exports
-        if path.is_dir() and path.name in DATA_DIRS:
+        if path.is_dir() and (path.name in DATA_DIRS or path.name.startswith(UID_PREFIX)):
             entries.append(path)
         elif _is_data_file(path):
             entries.append(path)
@@ -46,8 +49,11 @@ def _size(path: Path) -> int:
 def stats(exports_dir: Path) -> dict:
     """Số báo cáo, số tệp và dung lượng dữ liệu đang lưu."""
     entries = data_entries(exports_dir)
-    reports = [p for p in entries if p.is_file() and p.name.startswith("ffi-report-")
+    reports = [p for p in entries if p.is_file() and p.name.startswith("ffi-")
                and p.suffix.lower() == ".json"]
+    for folder in entries:
+        if folder.is_dir() and folder.name.startswith(UID_PREFIX):
+            reports.extend(folder.glob("ffi-*.json"))
     files = sum(1 if p.is_file() else sum(1 for q in p.rglob("*") if q.is_file())
                 for p in entries)
     return {

@@ -5,11 +5,11 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtWidgets import (
-    QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QPushButton, QTableWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from services import ai_summary, excel_export, scoring
+from services import ai_summary, excel_export, scoring, sources
 from ui.dashboard import DistributionBar
 from ui.theme import ACCENT, LABEL_COLOR, LABEL_VI, MUTED, SUCCESS, WARNING
 from ui.widgets import ScoreBar, StatusChip
@@ -511,21 +511,158 @@ class ExportPage(QWidget):
         self.status.setObjectName("PageSub")
         card.layout().addWidget(self.status)
         layout.addWidget(card)
+
+        by_uid = _card("Xuất theo UID nguồn")
+        box = by_uid.layout()
+        hint = QLabel("Mỗi lần thu thập là danh sách bạn bè của một người. Chọn UID profile "
+                      "đầu vào để mở hoặc xuất riêng dữ liệu của người đó, không lẫn với người khác.")
+        hint.setWordWrap(True)
+        hint.setObjectName("PageSub")
+        box.addWidget(hint)
+        pick = QHBoxLayout()
+        self.uid_combo = QComboBox()
+        self.uid_combo.setMinimumWidth(420)
+        self.uid_combo.currentIndexChanged.connect(self._show_uid)
+        self.uid_refresh = QPushButton("Làm mới")
+        self.uid_refresh.clicked.connect(self.refresh_uids)
+        pick.addWidget(self.uid_combo, 1)
+        pick.addWidget(self.uid_refresh)
+        box.addLayout(pick)
+        self.uid_detail = QLabel("")
+        self.uid_detail.setObjectName("PageSub")
+        self.uid_detail.setWordWrap(True)
+        box.addWidget(self.uid_detail)
+        self.merge_check = QCheckBox("Gộp mọi phiên của cùng UID (loại trùng theo ID bạn bè)")
+        box.addWidget(self.merge_check)
+        actions = QHBoxLayout()
+        self.uid_open = QPushButton("Mở báo cáo UID này")
+        self.uid_open.clicked.connect(self.open_uid)
+        self.uid_export = QPushButton("Xuất UID này…")
+        self.uid_export.setObjectName("Primary")
+        self.uid_export.clicked.connect(self.export_uid)
+        self.uid_export_all = QPushButton("Xuất tất cả theo UID…")
+        self.uid_export_all.clicked.connect(self.export_all_uids)
+        actions.addWidget(self.uid_open)
+        actions.addWidget(self.uid_export)
+        actions.addWidget(self.uid_export_all)
+        actions.addStretch()
+        box.addLayout(actions)
+        self.uid_status = QLabel("")
+        self.uid_status.setObjectName("PageSub")
+        self.uid_status.setWordWrap(True)
+        box.addWidget(self.uid_status)
+        layout.addWidget(by_uid)
         layout.addStretch()
         self._report = None
+        self._groups: list[dict] = []
+        #: MainWindow gán hàm nạp báo cáo (Path) vào toàn bộ ứng dụng.
+        self.open_report = None
+        #: Chọn thư mục đích; test thay bằng hàm trả đường dẫn.
+        self.pick_folder = lambda title: QFileDialog.getExistingDirectory(
+            self, title, str(_exports_path()))
+        self.refresh_uids()
 
     def load(self, report: dict | None) -> None:
         self._report = report
+        uid = sources.report_uid(report) if report else None
         self.status.setText("Chưa có báo cáo" if not report else
-                            f"Sẵn sàng xuất {len(report.get('results', []))} hồ sơ")
+                            f"Sẵn sàng xuất {len(report.get('results', []))} hồ sơ"
+                            + (f" · UID nguồn {uid}" if uid else ""))
+        self.refresh_uids(select=uid)
+
+    # ----------------------------------------------------------- theo UID
+    def refresh_uids(self, select: str | None = None) -> None:
+        current = select if select is not None else self._current_uid()
+        self._groups = sources.index(_exports_path())
+        self.uid_combo.blockSignals(True)
+        self.uid_combo.clear()
+        for group in self._groups:
+            self.uid_combo.addItem(sources.label(group), group["uid"])
+        found = self.uid_combo.findData(current) if current is not None else -1
+        self.uid_combo.setCurrentIndex(found if found >= 0 else (0 if self._groups else -1))
+        self.uid_combo.blockSignals(False)
+        for button in (self.uid_open, self.uid_export, self.uid_export_all):
+            button.setEnabled(bool(self._groups))
+        self._show_uid()
+
+    def _current_uid(self) -> str | None:
+        return self.uid_combo.currentData() if self.uid_combo.count() else None
+
+    def _group(self) -> dict | None:
+        index = self.uid_combo.currentIndex()
+        return self._groups[index] if 0 <= index < len(self._groups) else None
+
+    def _show_uid(self, *_args) -> None:
+        group = self._group()
+        if not group:
+            self.uid_detail.setText("Chưa có báo cáo nào trong thư mục dữ liệu.")
+            return
+        latest = group["latest"]
+        url = group.get("profile_url") or latest.get("source_name") or "—"
+        self.uid_detail.setText(
+            f"Profile: {url}\nPhiên mới nhất: {latest['path'].name} · "
+            f"{len(group['sessions'])} phiên đã lưu")
+
+    def open_uid(self) -> None:
+        group = self._group()
+        if group and callable(self.open_report):
+            path = group["latest"]["path"]
+            if self.merge_check.isChecked() and len(group["sessions"]) > 1:
+                merged = sources.merge(group)
+                target = path.with_name(f"._merged-{path.name}")
+                import json
+
+                target.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
+                try:
+                    self.open_report(target)
+                finally:
+                    target.unlink(missing_ok=True)
+            else:
+                self.open_report(path)
+
+    def export_uid(self) -> list[Path] | None:
+        group = self._group()
+        if not group:
+            return None
+        folder = self.pick_folder("Chọn thư mục lưu dữ liệu của UID này")
+        if not folder:
+            return None
+        try:
+            written = sources.export_group(group, Path(folder),
+                                           merge_sessions=self.merge_check.isChecked())
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Không xuất được",
+                                 f"Kiểm tra quyền ghi hoặc đóng file đang mở.\n{exc}")
+            return None
+        self.uid_status.setText(
+            f"Đã xuất UID {group['uid'] or '(nhập từ tệp)'}: " + ", ".join(p.name for p in written))
+        return written
+
+    def export_all_uids(self) -> dict | None:
+        if not self._groups:
+            return None
+        folder = self.pick_folder("Chọn thư mục: mỗi UID sẽ có một thư mục con")
+        if not folder:
+            return None
+        try:
+            written = sources.export_all(_exports_path(), Path(folder),
+                                         merge_sessions=self.merge_check.isChecked())
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Không xuất được",
+                                 f"Kiểm tra quyền ghi hoặc đóng file đang mở.\n{exc}")
+            return None
+        self.uid_status.setText(f"Đã xuất {len(written)} UID vào {folder}, mỗi UID một thư mục con.")
+        return written
 
     def export(self, kind: str) -> None:
         if not self._report:
             QMessageBox.information(self, "Chưa có báo cáo", "Mở hoặc import báo cáo trước khi xuất.")
             return
         exports = _exports_path()
+        uid = sources.report_uid(self._report)
+        default = f"ffi-{sources.safe_uid(uid)}.{kind}" if uid else f"ffi-report.{kind}"
         path, _ = QFileDialog.getSaveFileName(self, "Lưu báo cáo",
-                                              str(exports / f"ffi-report.{kind}"),
+                                              str(exports / default),
                                               f"{kind.upper()} (*.{kind})")
         if not path:
             return

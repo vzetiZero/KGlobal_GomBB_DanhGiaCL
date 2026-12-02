@@ -1,17 +1,14 @@
-"""Cơ sở dữ liệu hồ sơ: STT, phân trang, liên kết bấm được, chi tiết."""
+"""Cơ sở dữ liệu hồ sơ: bảng toàn khung, phân trang, chi tiết mở dạng popup."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from ui.theme import LABEL_COLOR, LABEL_VI, MUTED, OBS_COLOR
-from ui.widgets import COLUMNS, FilterBar, PagedTable
+from ui.profile_dialog import ProfileDialog
+from ui.widgets import COLUMNS, FilterBar, PagedTable  # noqa: F401 - COLUMNS dùng ở test
 
 
 class DatabasePage(QWidget):
-    """Bảng hồ sơ có phân trang và liên kết mở hồ sơ."""
+    """Bảng hồ sơ chiếm toàn bộ khung; bấm tên (hoặc nháy đúp/Enter) để xem chi tiết."""
 
     open_profile = None
 
@@ -27,39 +24,34 @@ class DatabasePage(QWidget):
         title.setObjectName("PageTitle")
         self.count_label = QLabel("Chưa có dữ liệu")
         self.count_label.setObjectName("PageSub")
+        self.detail_button = QPushButton("Xem chi tiết")
+        self.detail_button.clicked.connect(self.show_detail)
+        self.detail_button.setEnabled(False)
         self.open_button = QPushButton("Mở hồ sơ")
         self.open_button.clicked.connect(self.open_selected)
         self.open_button.setEnabled(False)
         header.addWidget(title)
         header.addStretch()
         header.addWidget(self.count_label)
+        header.addWidget(self.detail_button)
         header.addWidget(self.open_button)
         layout.addLayout(header)
 
         self.filters = FilterBar(self.apply_filters)
         layout.addWidget(self.filters)
 
-        splitter = QSplitter(Qt.Vertical)
+        hint = QLabel("Bấm vào tên hồ sơ (hoặc nháy đúp, Enter) để xem chi tiết. "
+                      "Rê chuột lên ô để đọc đầy đủ nội dung.")
+        hint.setObjectName("PageSub")
+        layout.addWidget(hint)
+
         self.paged = PagedTable()
         self.paged.url_clicked.connect(self._open_url)
-        self.paged.selection_changed.connect(self.show_detail)
-        splitter.addWidget(self.paged)
-        detail_card = QFrame()
-        detail_card.setObjectName("Card")
-        detail_layout = QVBoxLayout(detail_card)
-        detail_layout.setContentsMargins(16, 12, 16, 12)
-        self.detail_title = QLabel("Chọn một hồ sơ để xem chi tiết")
-        self.detail_title.setObjectName("CardTitle")
-        detail_layout.addWidget(self.detail_title)
-        self.detail = QTextBrowser()
-        self.detail.setMinimumHeight(180)
-        self.detail.setOpenExternalLinks(False)
-        self.detail.anchorClicked.connect(lambda url: self._open_url(url.toString()))
-        detail_layout.addWidget(self.detail, 1)
-        splitter.addWidget(detail_card)
-        splitter.setSizes([520, 260])
-        layout.addWidget(splitter, 1)
+        self.paged.selection_changed.connect(self._sync_buttons)
+        self.paged.detail_requested.connect(self.show_detail)
+        layout.addWidget(self.paged, 1)
 
+        self.dialog = ProfileDialog(self, on_step=self.paged.step, on_open=self._open_url)
         self.rows: list[dict] = []
 
     @property
@@ -72,12 +64,10 @@ class DatabasePage(QWidget):
         self.paged.set_rows(self.rows)
         self.filters.fill(self.rows)
         self.apply_filters()
-        self.detail.clear()
-        self.detail_title.setText("Chọn một hồ sơ để xem chi tiết")
-        self.open_button.setEnabled(bool(self.rows))
+        self.dialog.hide()
         if self.rows:
             self.paged.table.selectRow(0)
-            self.show_detail()
+        self._sync_buttons()
 
     def apply_filters(self) -> None:
         self.paged.apply_filter(self.filters.search.text().strip(),
@@ -85,49 +75,26 @@ class DatabasePage(QWidget):
         total = len(self.rows)
         shown = self.paged.pager.total
         self.count_label.setText(f"{shown}/{total} hồ sơ")
+        self._sync_buttons()
 
     def selected(self) -> dict | None:
         return self.paged.selected_record()
 
-    def show_detail(self) -> None:
+    def _sync_buttons(self) -> None:
+        row = self.selected()
+        self.detail_button.setEnabled(row is not None)
+        self.open_button.setEnabled(bool(row and row.get("profile_url")))
+
+    def show_detail(self) -> ProfileDialog | None:
+        """Mở popup chi tiết của hồ sơ đang chọn (dùng lại một cửa sổ)."""
         row = self.selected()
         if not row:
-            self.detail.clear()
-            self.detail_title.setText("Chọn một hồ sơ để xem chi tiết")
-            return
-        stt = row.get("_stt", "—")
-        self.detail_title.setText(f"#{stt} · {row.get('name') or 'Hồ sơ'}")
-        label = LABEL_VI.get(row.get("classification"), row.get("classification") or "—")
-        color = LABEL_COLOR.get(row.get("classification"), MUTED)
-        url = row.get("profile_url") or ""
-        link_html = (f"<a href='{url}'>{url}</a>" if url else "Chưa có liên kết")
-        parts = [
-            f"<p><b>URL:</b> {link_html}</p>",
-            f"<p><b>Phân loại:</b> <span style='color:{color};font-weight:600'>{label}</span> "
-            f"&nbsp;·&nbsp; <b>DQ</b> {self._fmt(row.get('dq_score'))} "
-            f"&nbsp;·&nbsp; <b>BF</b> {self._fmt(row.get('bf_score'))}</p>",
-            f"<p><b>Bạn bè:</b> {self._num(row.get('friends_count'))} &nbsp;·&nbsp; "
-            f"<b>Người theo dõi:</b> {self._num(row.get('followers_count'))} &nbsp;·&nbsp; "
-            f"<b>Tầm ảnh hưởng:</b> {row.get('reach_label') or '—'}</p>",
-            f"<p><b>Mô tả công khai:</b> {row.get('headline') or '—'}<br>"
-            f"<b>Công việc:</b> {row.get('work') or '—'}<br>"
-            f"<b>Thành phố:</b> {row.get('city') or '—'}</p>",
-            f"<p><b>Mức quan sát:</b> <span style='color:{OBS_COLOR.get(row.get('observability'), MUTED)};"
-            f"font-weight:600'>{row.get('observability_label') or '—'}</span> "
-            f"&nbsp;·&nbsp; <b>Độ phủ BF:</b> {row.get('bf_coverage') or 0:.0f}%</p>",
-            f"<p><b>Lý do:</b> {row.get('reason') or '—'}</p>",
-            "<p style='color:#8c959f'>Thiếu dữ liệu không phải điểm 0. Trang bị khóa là hạn chế quan sát, "
-            "không phải bằng chứng tài khoản giả.</p>",
-        ]
-        self.detail.setHtml("".join(parts))
-
-    @staticmethod
-    def _fmt(value) -> str:
-        return "—" if value is None else f"{value:.0f}"
-
-    @staticmethod
-    def _num(value) -> str:
-        return "—" if value is None else f"{value:,}".replace(",", ".")
+            return None
+        self.dialog.show_row(row)
+        self.dialog.show()
+        self.dialog.raise_()
+        self.dialog.activateWindow()
+        return self.dialog
 
     def _open_url(self, url: str) -> None:
         if url and self.open_profile:

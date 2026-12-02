@@ -17,20 +17,28 @@ init_style_option = QStyleOptionViewItem  # alias cho dễ đọc
 
 COLUMNS = [
     ("stt", "STT", 50),
-    ("name", "Tên hồ sơ", 160),
-    ("friends_count", "Bạn bè", 70),
-    ("followers_count", "Theo dõi", 70),
-    ("reach_label", "Tầm ảnh hưởng", 135),
-    ("headline", "Mô tả công khai", 165),
-    ("dq_score", "DQ", 50),
-    ("observability_label", "Mức quan sát", 130),
+    ("name", "Tên hồ sơ", 190),
+    ("classification_vi", "Phân loại", 125),
+    ("dq_score", "DQ", 48),
+    ("bf_score", "BF", 48),
+    ("friends_count", "Bạn bè", 72),
+    ("followers_count", "Theo dõi", 76),
+    ("reach_label", "Tầm ảnh hưởng", 130),
+    ("observability_label", "Mức quan sát", 120),
+    ("work", "Công việc", 200),
+    ("headline", "Mô tả công khai", 220),
+    ("city", "Thành phố", 130),
     ("profile_url", "Liên kết", 100),
-    ("classification_vi", "Phân loại", 115),
 ]
 
 PAGE_SIZES = (50, 100, 200, 500)
 COL_STT = 0
-COL_URL = 8
+COL_NAME = next(i for i, (key, _, _) in enumerate(COLUMNS) if key == "name")
+COL_URL = next(i for i, (key, _, _) in enumerate(COLUMNS) if key == "profile_url")
+#: Giá trị gốc để sắp xếp số đúng (tránh "100" < "20" khi so chuỗi).
+SORT_ROLE = Qt.UserRole + 1
+#: Cột chứa văn bản dài: tooltip hiện đầy đủ nội dung thay vì lý do.
+LONG_TEXT = {"name", "work", "headline", "city"}
 
 
 class KpiCard(QFrame):
@@ -120,6 +128,8 @@ class ReportModel(QAbstractTableModel):
         row = self.rows[index.row()]
         key = COLUMNS[index.column()][0]
         if key == "stt":
+            if role == SORT_ROLE:
+                return row.get("_stt") or (index.row() + 1)
             if role == Qt.DisplayRole:
                 return row.get("_stt") or (index.row() + 1)
             if role == Qt.TextAlignmentRole:
@@ -141,11 +151,16 @@ class ReportModel(QAbstractTableModel):
         value = row.get("classification") if key == "classification_vi" else row.get(key)
         if key == "classification_vi":
             value = LABEL_VI.get(row.get("classification"), row.get("classification"))
+        if role == SORT_ROLE:
+            if key in ("dq_score", "bf_score", "friends_count", "followers_count"):
+                return -1 if value is None else float(value)
+            return "" if value is None else str(value).lower()
         if role == Qt.DisplayRole:
             if key in ("dq_score", "bf_score") and value is not None:
                 return f"{value:.0f}"
             return "—" if value in (None, "") else str(value)
-        if role == Qt.TextAlignmentRole and key in ("dq_score", "friends_count", "followers_count"):
+        if role == Qt.TextAlignmentRole and key in ("dq_score", "bf_score", "friends_count",
+                                                    "followers_count"):
             return int(Qt.AlignCenter)
         if role == Qt.ForegroundRole:
             if key == "reach_label":
@@ -155,7 +170,17 @@ class ReportModel(QAbstractTableModel):
             if key == "observability_label":
                 return QColor(OBS_COLOR.get(row.get("observability"), MUTED))
         if role == Qt.ToolTipRole:
+            if key == "name":
+                return f"{value or ''}\nBấm để xem chi tiết hồ sơ"
+            if key in LONG_TEXT and value:
+                return str(value)
             return row.get("reason") or ""
+        if role == Qt.FontRole and key == "name":
+            from PySide6.QtGui import QFont
+
+            font = QFont()
+            font.setWeight(QFont.Medium)
+            return font
         if role == Qt.UserRole:
             return row
         return None
@@ -188,6 +213,7 @@ class ReportFilter(QSortFilterProxyModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFilterCaseSensitivity(Qt.CaseInsensitive)
+        self.setSortRole(SORT_ROLE)
         self.label = ""
         self.observability = ""
         self.reach = ""
@@ -254,6 +280,8 @@ class LinkDelegate(QStyledItemDelegate):
 class ReportTable(QTableView):
     #: Phát khi người dùng bấm vào liên kết hồ sơ.
     url_clicked = Signal(str)
+    #: Phát khi bấm vào tên hồ sơ hoặc nháy đúp/Enter trên một dòng.
+    detail_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -273,6 +301,8 @@ class ReportTable(QTableView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.setItemDelegateForColumn(COL_URL, LinkDelegate(self))
         self.clicked.connect(self._on_click)
+        self.doubleClicked.connect(lambda index: self._request_detail(index))
+        self.verticalHeader().setDefaultSectionSize(34)
         self._hover_row = -1
 
     def set_rows(self, rows: list[dict]) -> ReportFilter:
@@ -288,15 +318,31 @@ class ReportTable(QTableView):
         return proxy
 
     def _on_click(self, index) -> None:
+        if index.column() == COL_NAME:
+            self._request_detail(index)
+            return
         if index.column() != COL_URL:
             return
         url = index.data(Qt.UserRole)
         if url:
             self.url_clicked.emit(url)
 
+    def _request_detail(self, index) -> None:
+        if index.isValid() and index.column() != COL_URL:
+            self.setCurrentIndex(index)
+            self.detail_requested.emit()
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter) and self.currentIndex().isValid():
+            self.detail_requested.emit()
+            return
+        super().keyPressEvent(event)
+
     def mouseMoveEvent(self, event) -> None:
         index = self.indexAt(event.pos())
-        if index.isValid() and index.column() == COL_URL and index.data(Qt.UserRole):
+        if index.isValid() and index.column() == COL_NAME:
+            self.viewport().setCursor(Qt.PointingHandCursor)
+        elif index.isValid() and index.column() == COL_URL and index.data(Qt.UserRole):
             self.viewport().setCursor(Qt.PointingHandCursor)
         else:
             self.viewport().setCursor(Qt.ArrowCursor)
@@ -456,6 +502,7 @@ class PagedTable(QWidget):
 
     url_clicked = Signal(str)
     selection_changed = Signal()
+    detail_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -466,6 +513,7 @@ class PagedTable(QWidget):
         layout.setSpacing(6)
         self.table = ReportTable()
         self.table.url_clicked.connect(self.url_clicked.emit)
+        self.table.detail_requested.connect(self.detail_requested.emit)
         layout.addWidget(self.table, 1)
         self.pager = Pagination()
         self.pager.changed.connect(lambda *_: self._apply_window())
@@ -530,3 +578,17 @@ class PagedTable(QWidget):
         if 0 <= source.row() < len(rows):
             return rows[source.row()]
         return None
+
+    def step(self, delta: int) -> dict | None:
+        """Chọn dòng trước/sau trong trang đang xem; trả về hồ sơ mới chọn."""
+        model = self.table.model()
+        if model is None or model.rowCount() == 0:
+            return None
+        current = self.table.currentIndex()
+        row = current.row() if current.isValid() else -1
+        target = max(0, min(model.rowCount() - 1, row + delta))
+        if target == row:
+            return None
+        self.table.selectRow(target)
+        self.table.setCurrentIndex(model.index(target, COL_NAME))
+        return self.selected_record()

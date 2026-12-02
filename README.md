@@ -104,6 +104,21 @@ Tiêu chí nghiệp vụ · Phân tích AI · Phân nhóm · Duyệt kết quả
 JSON/CSV/Excel trong `exports` (phải tích xác nhận và bấm Xoá vĩnh viễn). Phiên `.auth`
 và tệp đã xuất ra nơi khác được giữ nguyên.
 
+## Dữ liệu theo UID nguồn
+
+Mỗi lần thu thập là danh sách bạn bè của một người. Báo cáo mới lưu riêng theo
+UID của profile đầu vào: `exports/uid-<UID>/ffi-<UID>-<giờ>.json` (+ `.csv`),
+kèm `metadata.source_uid`. Báo cáo cũ nằm phẳng trong `exports` vẫn được nhận
+theo `profile_url`, không cần di chuyển.
+
+Màn hình **Báo cáo & Xuất** có thẻ **Xuất theo UID nguồn**: chọn UID để mở hoặc
+xuất Excel/CSV/JSON của riêng người đó, hoặc **Xuất tất cả theo UID** (mỗi UID
+một thư mục con). Tuỳ chọn gộp mọi phiên của cùng UID, loại trùng theo ID bạn bè.
+
+Màn hình **Cơ sở dữ liệu** dùng toàn khung cho bảng (thêm cột BF, Công việc,
+Thành phố; sắp xếp số đúng). Bấm tên hồ sơ, nháy đúp hoặc Enter để mở popup chi
+tiết, có nút hồ sơ trước/sau và mở trên Facebook.
+
 ## Điểm số
 
 Ba trục **độc lập**, không gộp thành một điểm về giá trị con người:
@@ -150,7 +165,7 @@ Chi tiết chẩn đoán: [`docs/CHAN_DOAN_MAT_DU_LIEU.md`](docs/CHAN_DOAN_MAT_D
 .venv\Scripts\python.exe tests\live_control.py
 ```
 
-**133 unittest** + GUI smoke test 11 màn hình + kiểm thử Dừng/Tạm dừng trên
+**151 unittest** + GUI smoke test 11 màn hình + kiểm thử Dừng/Tạm dừng trên
 dữ liệu thật.
 
 ## Cấu trúc

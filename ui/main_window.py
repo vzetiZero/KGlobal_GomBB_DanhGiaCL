@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from services import importer
+from services import importer, sources
 from ui.collect_page import CollectPage
 from ui.dashboard import DashboardPage
 from ui.database_page import DatabasePage
@@ -153,6 +153,7 @@ class MainWindow(QMainWindow):
         settings = self.pages["Cấu hình"]
         settings.is_busy = self.pages["Thu thập Chrome"].is_running
         settings.data_cleared.connect(self.clear_data)
+        self.pages["Báo cáo & Xuất"].open_report = self.load_path
         self.nav.setCurrentRow(0)
 
         self.toasts = ToastManager(self)
@@ -247,13 +248,13 @@ class MainWindow(QMainWindow):
             self.load_path(Path(path))
 
     def load_latest(self, silent: bool = False) -> None:
-        files = sorted(EXPORTS.glob("ffi-report-*.json")) if EXPORTS.is_dir() else []
-        if not files:
+        latest = sources.latest_report(EXPORTS)
+        if latest is None:
             if not silent:
                 QMessageBox.information(self, "Chưa có dữ liệu",
                                         "Chưa có báo cáo. Import dữ liệu hoặc thu thập qua Chrome trước.")
             return
-        self.load_path(files[-1])
+        self.load_path(latest)
 
     def load_path(self, path: Path) -> None:
         try:
@@ -277,8 +278,9 @@ class MainWindow(QMainWindow):
                 except TypeError:
                     loader(report)
         summary = report.get("summary", {})
+        uid = sources.report_uid(report)
         self.statusBar().showMessage(
-            f"{summary.get('profiles', 0)} hồ sơ · nguồn: "
+            f"{summary.get('profiles', 0)} hồ sơ · UID nguồn: {uid or '—'} · nguồn: "
             f"{report.get('metadata', {}).get('source_name') or report.get('metadata', {}).get('profile_url') or '—'}")
         self.toast(f"Đã nạp báo cáo · {summary.get('profiles', 0)} hồ sơ", "success")
         self.nav.setCurrentRow(0)

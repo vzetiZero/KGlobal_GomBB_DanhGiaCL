@@ -58,8 +58,15 @@ def main() -> int:
                 app.processEvents()
                 high = database.paged.pager.total
             database.paged.table.selectRow(0)
-            database.show_detail()
-            assert database.detail.toPlainText().strip(), "Chi tiết trống"
+            dialog = database.show_detail()
+            assert dialog is not None and dialog.isVisible(), "Popup chi tiết không mở"
+            assert "Phân loại" in dialog.text() and dialog.text().strip(), "Chi tiết trống"
+            first_title = dialog.title.text()
+            dialog._step(1)
+            if database.paged.table.model().rowCount() > 1:
+                assert dialog.title.text() != first_title, "Nút Hồ sơ sau không chuyển hồ sơ"
+            dialog._step(-1)
+            dialog.close()
             # STT là số thứ tự toàn cục trong báo cáo, phải tăng dần.
             first = database.paged.table.model().index(0, 0).data()
             assert isinstance(first, int) and first >= 1, f"STT không hợp lệ: {first}"

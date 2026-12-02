@@ -25,7 +25,7 @@ except Exception:  # pragma: no cover - fallback khi chạy rời
     _exports_dir = None
 
 from collectors import chrome_profile, friends_collector, profile_signals  # noqa: E402
-from services import scoring  # noqa: E402
+from services import scoring, sources  # noqa: E402
 
 DEFAULT_CRITERIA = {
     "name": "Đối tác bán lẻ túi xách – phụ kiện",
@@ -178,10 +178,10 @@ def run(chrome_copy: str, profile_url: str, limit: int, enrich_limit: int,
             "reason": analysis.reason, "scoring_version": scoring.SCORING_VERSION,
         })
 
-    out_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    # Mỗi profile nguồn một thư mục riêng: exports/uid-<UID>/ffi-<UID>-<giờ>.json
+    uid = sources.source_uid(profile_url)
     report = {
-        "metadata": {**meta, "generated_at": now(), "health": health,
+        "metadata": {**meta, "source_uid": uid, "generated_at": now(), "health": health,
                      "criteria": criteria, "enriched": min(enrich_limit, len(records)),
                      "scoring_version": scoring.SCORING_VERSION},
         "summary": summarize(results),
@@ -191,12 +191,12 @@ def run(chrome_copy: str, profile_url: str, limit: int, enrich_limit: int,
     report["summary"]["displayed_total"] = meta.get("displayed_total")
     report["summary"]["complete"] = meta.get("complete", False)
     report["summary"]["missing"] = meta.get("missing")
-    json_path = out_dir / f"ffi-report-{stamp}.json"
-    csv_path = out_dir / f"ffi-report-{stamp}.csv"
+    json_path, csv_path = sources.report_paths(out_dir, uid)
     json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     export_csv(csv_path, results)
     emit("phase", {"name": "Đã lưu báo cáo", "percent": 100})
-    return {"summary": report["summary"], "json": str(json_path), "csv": str(csv_path)}
+    return {"summary": report["summary"], "json": str(json_path), "csv": str(csv_path),
+            "source_uid": uid}
 
 
 def summarize(results: list[dict]) -> dict:
