@@ -45,10 +45,13 @@ class CollectWorker(QObject):
     failed = Signal(str)
 
     def __init__(self, chrome_copy: str, url: str, limit: int, enrich: int, headless: bool,
-                 target: int = 0, control=None):
+                 target: int = 0, control=None, workers: int = pipeline.DEFAULT_ENRICH_WORKERS,
+                 idle_rounds: int | None = None):
         super().__init__()
         self.args = (chrome_copy, url, limit, enrich, headless, target)
         self.control = control
+        self.workers = workers
+        self.idle_rounds = idle_rounds
 
     def run(self) -> None:
         chrome_copy, url, limit, enrich, headless, target = self.args
@@ -60,6 +63,8 @@ class CollectWorker(QObject):
                 on_event=lambda kind, payload: self.event.emit(kind, payload),
                 target_override=target or None,
                 control=self.control,
+                enrich_workers=self.workers,
+                idle_rounds=self.idle_rounds,
             )
         except Exception as exc:  # noqa: BLE001 - hiển thị lỗi cho người dùng
             self.failed.emit(f"{type(exc).__name__}: {exc}")
@@ -79,6 +84,7 @@ class CollectPage(QWidget):
         self.control = None
         self.friend_count = 0
         self.enriched_count = 0
+        self.enrich_pending = None
         self.displayed_total: int | None = None
         self._login_ticks = 0
         self._login_timer = QTimer(self)
@@ -132,6 +138,27 @@ class CollectPage(QWidget):
             "Bỏ chọn để nhập số cố định.")
         self.enrich_all.toggled.connect(self._on_enrich_all)
         self.enrich_all.setChecked(True)
+        self.workers = QSpinBox()
+        self.workers.setRange(0, 4)
+        self.workers.setValue(pipeline.DEFAULT_ENRICH_WORKERS)
+        self.workers.setMinimumHeight(30)
+        self.workers.setSpecialValueText("Tuần tự (quét xong mới đọc)")
+        self.workers.setSuffix(" luồng song song")
+        self.workers.setToolTip(
+            "Đọc chỉ số ngay trong lúc quét danh sách bạn bè. Mỗi luồng là một Chrome riêng "
+            "(~300 MB RAM). Nhiều luồng nhanh hơn nhưng mở nhiều trang Facebook cùng lúc, "
+            "dễ bị giới hạn hoặc checkpoint hơn. 0 = cách cũ.")
+        from collectors.friends_collector import DEFAULT_IDLE_ROUNDS
+
+        self.idle_rounds = QSpinBox()
+        self.idle_rounds.setRange(5, 100)
+        self.idle_rounds.setValue(DEFAULT_IDLE_ROUNDS)
+        self.idle_rounds.setMinimumHeight(30)
+        self.idle_rounds.setSuffix(" vòng không có bạn mới")
+        self.idle_rounds.setToolTip(
+            "Kết thúc bước quét khi cuộn liên tiếp chừng này vòng mà không thêm bạn bè nào "
+            "(~1,7 giây/vòng). Thấp: chuyển bước nhanh hơn. Tăng lên nếu profile tải chậm "
+            "và bị dừng sớm.")
         self.expected_total = QSpinBox()
         self.expected_total.setRange(0, 5000)
         self.expected_total.setValue(0)
@@ -148,6 +175,8 @@ class CollectPage(QWidget):
             ("Phiên (thư mục Chrome hoặc .json)", self.chrome_copy, browse),
             ("Giới hạn hồ sơ", self.limit, None),
             ("Số hồ sơ mở đọc chỉ số", self.enrich, self.enrich_all),
+            ("Đọc chỉ số song song", self.workers, None),
+            ("Dừng quét sau", self.idle_rounds, None),
             ("Tổng bạn bè kỳ vọng", self.expected_total, None),
         ]
         for index, (caption, widget, extra) in enumerate(rows):
@@ -160,7 +189,7 @@ class CollectPage(QWidget):
                 grid.addWidget(extra, index, 2)
                 if index == 1:
                     grid.addWidget(browse_file, index, 3)
-        grid.addWidget(self.headless, 5, 1)
+        grid.addWidget(self.headless, len(rows), 1)
         grid.setColumnStretch(1, 1)
         layout.addWidget(card)
 
@@ -169,6 +198,11 @@ class CollectPage(QWidget):
         self.login_button.setToolTip(
             "Mở Chrome để đăng nhập, sau đó lưu phiên vào .auth/facebook.json")
         self.login_button.clicked.connect(self.login_now)
+        self.open_check_button = QPushButton("Mở Chrome kiểm tra")
+        self.open_check_button.setToolTip(
+            "Mở Chrome thật bằng đúng phiên đã lưu để tự xem còn đăng nhập không. "
+            "Bị đăng xuất thì đăng nhập lại ngay trong cửa sổ đó, phiên mới tự lưu.")
+        self.open_check_button.clicked.connect(lambda: self.login_now(open_check=True))
         self.check_button = QPushButton("Kiểm tra phiên Chrome")
         self.check_button.clicked.connect(self.check_session)
         self.run_button = QPushButton("Bắt đầu thu thập")
@@ -185,6 +219,7 @@ class CollectPage(QWidget):
         self.clear_button = QPushButton("Xoá log")
         self.clear_button.clicked.connect(self.clear_log)
         actions.addWidget(self.login_button)
+        actions.addWidget(self.open_check_button)
         actions.addWidget(self.check_button)
         actions.addWidget(self.run_button)
         actions.addWidget(self.pause_button)
@@ -265,18 +300,23 @@ class CollectPage(QWidget):
         self.log.clear_log()
         self.friend_count = 0
         self.enriched_count = 0
+        self.enrich_pending = None
         self._update_badge()
 
     def _update_badge(self) -> None:
-        if self.displayed_total:
-            self.log_badge.setText(
-                f"{self.friend_count}/{self.displayed_total} hồ sơ · "
-                f"{self.enriched_count} đã đọc chỉ số")
-        else:
-            self.log_badge.setText(f"{self.friend_count} hồ sơ · {self.enriched_count} đã đọc chỉ số")
+        found = (f"{self.friend_count}/{self.displayed_total}" if self.displayed_total
+                 else str(self.friend_count))
+        text = f"{found} hồ sơ · {self.enriched_count} đã đọc chỉ số"
+        pending = getattr(self, "enrich_pending", None)
+        if pending:
+            text += f" · {pending} đang chờ"
+        self.log_badge.setText(text)
 
-    def login_now(self) -> None:
-        """Mở Chrome để đăng nhập; tiến trình riêng nên không chặn giao diện."""
+    def login_now(self, open_check: bool = False) -> None:
+        """Mở Chrome để đăng nhập (hoặc ``open_check``: mở bằng phiên đã lưu để kiểm tra).
+
+        Chạy tiến trình riêng nên không chặn giao diện.
+        """
         import subprocess
         import sys
 
@@ -288,23 +328,31 @@ class CollectPage(QWidget):
         except Exception:
             base = Path(__file__).resolve().parents[1]
             frozen = False
+        extra = ["--open"] if open_check else []
         if frozen:
-            command = [sys.executable, "--login"]
+            command = [sys.executable, "--login", *extra]
             flags = 0
         else:
-            # Dùng login.bat để cửa sổ console giữ lại thông báo lỗi (pause).
-            command = ["cmd", "/c", str(base / "login.bat")]
+            # Dùng login.bat để cửa sổ console giữ lại thông báo (pause).
+            command = ["cmd", "/c", str(base / "login.bat"), *extra]
             flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
         try:
             subprocess.Popen(command, cwd=str(base), creationflags=flags)
         except OSError as exc:
             QMessageBox.critical(self, "Không mở được Chrome", str(exc))
             return
-        self.log.append_line(
-            "Đã mở Chrome để đăng nhập Facebook — đăng nhập trong cửa sổ đó.", "info")
-        self.session_label.setText("Đang chờ đăng nhập trong Chrome…")
-        self.notify.emit(
-            "Đăng nhập trong cửa sổ Chrome vừa mở; xong sẽ tự lưu phiên.", "info")
+        if open_check:
+            self.log.append_line(
+                "Đã mở Chrome bằng phiên đã lưu — xem kết quả trong cửa sổ console và Chrome.", "info")
+            self.session_label.setText("Đang mở Chrome bằng phiên đã lưu để kiểm tra…")
+            self.notify.emit(
+                "Chrome mở bằng phiên đã lưu. Bị đăng xuất thì đăng nhập lại ngay trong đó.", "info")
+        else:
+            self.log.append_line(
+                "Đã mở Chrome để đăng nhập Facebook — đăng nhập trong cửa sổ đó.", "info")
+            self.session_label.setText("Đang chờ đăng nhập trong Chrome…")
+            self.notify.emit(
+                "Đăng nhập trong cửa sổ Chrome vừa mở; xong sẽ tự lưu phiên.", "info")
         self._login_ticks = 0
         self._login_timer.start()
 
@@ -351,9 +399,10 @@ class CollectPage(QWidget):
                 "Chọn tệp phiên .auth/facebook.json hoặc thư mục bản sao Chrome có 'Local State'.")
             return
         if health.get("ok"):
-            message = f"Phiên hợp lệ · {label} · {health.get('cookies', 0)} cookies"
+            message = f"Tệp phiên có cookie đăng nhập · {label} · {health.get('cookies', 0)} cookies"
             if label == "tệp phiên":
-                message += " · di động được giữa các máy"
+                message += (" · chưa xác minh với Facebook: bấm 'Mở Chrome kiểm tra' "
+                            "để biết phiên còn đăng nhập thật không")
             self.session_label.setText(message)
             self.log.append_line(message, "success")
             self.notify.emit("Phiên Facebook hợp lệ", "success")
@@ -377,15 +426,18 @@ class CollectPage(QWidget):
             return
         self.friend_count = 0
         self.enriched_count = 0
+        self.enrich_pending = None
         self.displayed_total = None
         self._update_badge()
         effective = self._effective_enrich()
         enrich_text = ("toàn bộ bạn bè quét được" if effective == pipeline.ENRICH_ALL
                        else str(effective))
+        mode = (f"{self.workers.value()} luồng song song với bước quét" if self.workers.value()
+                else "tuần tự sau khi quét")
         self.log.append_line(
-            f"Bắt đầu thu thập · giới hạn {self.limit.value()} · đọc chỉ số {enrich_text} · "
-            f"{'headless' if self.headless.isChecked() else 'có cửa sổ'}", "info")
-        if effective > 60:
+            f"Bắt đầu thu thập · giới hạn {self.limit.value()} · đọc chỉ số {enrich_text} "
+            f"({mode}) · {'headless' if self.headless.isChecked() else 'có cửa sổ'}", "info")
+        if effective > 60 and not self.workers.value():
             minutes = max(1, round(effective * 2.5 / 60))
             self.log.append_line(
                 f"Đọc chỉ số {effective} hồ sơ có thể mất khoảng {minutes} phút.", "warning")
@@ -395,6 +447,7 @@ class CollectPage(QWidget):
         self.run_button.setEnabled(False)
         self.check_button.setEnabled(False)
         self.login_button.setEnabled(False)
+        self.open_check_button.setEnabled(False)
         self.pause_button.setEnabled(True)
         self.resume_button.setEnabled(False)
         self.stop_button.setEnabled(True)
@@ -407,7 +460,8 @@ class CollectPage(QWidget):
         self.thread = QThread(self)
         self.worker = CollectWorker(str(copy), url, self.limit.value(), self._effective_enrich(),
                                     self.headless.isChecked(), self.expected_total.value(),
-                                    control=self.control)
+                                    control=self.control, workers=self.workers.value(),
+                                    idle_rounds=self.idle_rounds.value())
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.event.connect(self.on_event)
@@ -430,11 +484,18 @@ class CollectPage(QWidget):
         elif kind == "enrich":
             self.enriched_count = payload.get("index", 0)
             total = payload.get("total", 0)
+            self.enrich_pending = payload.get("pending")
             locked = " · BỊ KHÓA" if payload.get("locked") else ""
+            worker = f"[luồng {payload['worker']}] " if payload.get("worker") else ""
+            queue = ""
+            if payload.get("pending") is not None:
+                queue = f" · chờ {payload['pending']}"
+                if payload.get("scanning"):
+                    queue += " · đang quét song song"
             self.log.append_line(
-                f"Đọc chỉ số {payload.get('index')}/{total}: {payload.get('name') or '—'} · "
+                f"{worker}Đọc chỉ số {payload.get('index')}/{total}: {payload.get('name') or '—'} · "
                 f"bạn bè {self._num(payload.get('friends'))} · follow {self._num(payload.get('followers'))}"
-                f"{locked}", "warning" if payload.get("locked") else "info")
+                f"{locked}{queue}", "warning" if payload.get("locked") else "info")
             self._update_badge()
         elif kind == "total":
             self.displayed_total = payload.get("displayed_total")
@@ -549,6 +610,7 @@ class CollectPage(QWidget):
         self.run_button.setEnabled(True)
         self.check_button.setEnabled(True)
         self.login_button.setEnabled(True)
+        self.open_check_button.setEnabled(True)
         self.pause_button.setEnabled(False)
         self.resume_button.setEnabled(False)
         self.stop_button.setEnabled(False)

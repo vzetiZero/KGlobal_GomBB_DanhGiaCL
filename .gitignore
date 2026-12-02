@@ -39,3 +39,5 @@ build/
 dist/
 *.spec
 exports/_selfcheck/
+# Dữ liệu theo profile nguồn (chứa thông tin bạn bè): không commit
+exports/uid-*/

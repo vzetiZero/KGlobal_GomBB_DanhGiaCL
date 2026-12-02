@@ -2,7 +2,9 @@
 
 Bài học từ chẩn đoán thực tế (profile 606 bạn bè chỉ lấy được ~290):
 - Facebook trả ~7-8 hồ sơ mỗi phản hồi GraphQL, cần hàng trăm phản hồi cho
-  profile lớn. Dừng sau 16 vòng "không tăng" là quá sớm.
+  profile lớn. Khi chỉ cuộn một kiểu, dừng sau 16 vòng "không tăng" là quá sớm;
+  nay cuộn luân phiên 3 kiểu nên mặc định dừng sau 20 vòng không có bạn mới
+  (chỉnh được: ``idle_rounds`` / ``--idle-rounds`` / ô trên màn hình Thu thập).
 - Danh sách nằm trong dialog/cột cuộn riêng, nên `mouse.wheel` chỉ có tác dụng
   khi trỏ chuột vào đúng vùng cuộn; phải cuộn cả window và mọi container cuộn.
 - Trang hiển thị tổng số bạn bè ("606 người bạn"); dùng số đó làm mục tiêu xác
@@ -15,6 +17,35 @@ import re
 from typing import Callable
 
 from urllib.parse import quote
+
+#: Số vòng cuộn liên tiếp không có bạn bè mới thì kết thúc bước quét.
+#: 20 vòng ≈ 35 giây không có dữ liệu mới; trước đây 45 vòng và còn đếm lại từ
+#: đầu mỗi khi Facebook gửi phản hồi GraphQL không chứa bạn bè (≈ 2-3 phút chờ).
+DEFAULT_IDLE_ROUNDS = 20
+
+
+class IdleStop:
+    """Quy tắc dừng bước quét: đủ ``limit`` rounds liên tiếp không thêm hồ sơ nào."""
+
+    def __init__(self, limit: int = DEFAULT_IDLE_ROUNDS):
+        self.limit = max(1, int(limit))
+        self.idle = 0
+
+    def update(self, added: int) -> bool:
+        """Ghi nhận một vòng cuộn; trả True khi nên kết thúc."""
+        self.idle = 0 if added else self.idle + 1
+        return self.idle >= self.limit
+
+
+class SessionExpiredError(RuntimeError):
+    """Phiên đăng nhập trong tệp không còn hiệu lực với Facebook."""
+
+
+def session_lost(cookies: list[dict]) -> list[str]:
+    """Tên cookie đăng nhập bị thiếu sau khi tải trang (rỗng = còn đăng nhập)."""
+    names = {c.get("name") for c in cookies}
+    return [name for name in ("c_user", "xs") if name not in names]
+
 
 PROFILE_URL = re.compile(r"^https://(?:(?:www|m|web)\.)?facebook\.com/[^\s?#]+")
 
@@ -249,7 +280,7 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
                     on_status: Callable[[str], None] | None = None,
                     on_total: Callable[[int | None], None] | None = None,
                     max_rounds: int = 0,
-                    idle_rounds: int = 45,
+                    idle_rounds: int = DEFAULT_IDLE_ROUNDS,
                     scroll_delay_ms: int = 1500,
                     target_override: int | None = None,
                     control=None) -> dict:
@@ -321,6 +352,15 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
         meta["started_final_url"] = page.url
         meta["title"] = (page.title() or "")[:120]
         page.wait_for_timeout(5000)
+        # Facebook huỷ phiên phía máy chủ thì xoá c_user/xs ngay khi tải trang và
+        # chỉ hiện trang công khai: dừng hẳn thay vì lưu báo cáo rỗng gây hiểu nhầm.
+        missing = session_lost(context.cookies())
+        if missing:
+            browser.close()
+            raise SessionExpiredError(
+                "Phiên Facebook đã bị đăng xuất (Facebook xoá cookie "
+                + "/".join(missing) + "). Bấm 'Mở Chrome kiểm tra' hoặc chạy "
+                "login.bat --open để đăng nhập lại, rồi thu thập lại.")
 
         try:
             snapshot = page.evaluate(COUNT_CARDS)
@@ -342,9 +382,8 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
         page.mouse.move(760, 540)
         page.wait_for_timeout(800)
 
-        idle = 0
+        stopper = IdleStop(idle_rounds)
         round_index = 0
-        last_responses = 0
         crashed = False
         while True:
             if should_stop and should_stop():
@@ -404,23 +443,20 @@ def collect_friends(profile_url: str, state: dict, limit: int = 5000,
 
             meta["scrolls"] = round_index
             added = len(found) - before
-            idle = 0 if added else idle + 1
+            finished = stopper.update(added)
 
             if on_progress and (added or round_index % 5 == 0):
                 suffix = f"/{target}" if target else ""
                 on_progress(len(found), f"Vòng {round_index} — {len(found)}{suffix} hồ sơ")
 
-            # Dừng thật sự: không còn phản hồi GraphQL mang dữ liệu mới.
-            # Chiều cao trang là tín hiệu sai — trang luôn cao, nên vòng lặp
-            # từng chạy hàng nghìn vòng. Dùng số phản hồi GraphQL thay vào đó.
-            if idle >= idle_rounds:
-                if meta["graphql_responses"] <= last_responses:
-                    status(f"Không còn dữ liệu mới sau {idle} vòng, "
-                           f"{meta['graphql_responses']} phản hồi GraphQL — kết thúc")
-                    meta["stop_reason"] = "exhausted"
-                    break
-                last_responses = meta["graphql_responses"]
-                idle = 0
+            # Dừng khi đủ N vòng liên tiếp không có bạn bè mới. Không đếm lại khi
+            # chỉ có phản hồi GraphQL rỗng (trạng thái online, quảng cáo…): đó là
+            # nguyên nhân bước quét từng chờ thêm vài phút sau khi đã lấy hết.
+            if finished:
+                status(f"Không còn bạn bè mới sau {stopper.idle} vòng "
+                       f"({len(found)} hồ sơ, {meta['graphql_responses']} phản hồi GraphQL) — kết thúc quét")
+                meta["stop_reason"] = "exhausted"
+                break
 
         try:
             meta["final_url"] = page.url

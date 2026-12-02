@@ -122,5 +122,69 @@ class ExportTests(unittest.TestCase):
                 export_auth.export(copy, root / "out.json")
 
 
+
+class LiveStatusTests(unittest.TestCase):
+    """Nhận biết phiên bị Facebook huỷ dù cookie trong tệp chưa hết hạn."""
+
+    class FakeLocator:
+        def __init__(self, n):
+            self.n = n
+
+        def count(self):
+            return self.n
+
+    class FakePage:
+        def __init__(self, url, form=0):
+            self.url = url
+            self.form = form
+
+        def locator(self, _selector):
+            return LiveStatusTests.FakeLocator(self.form)
+
+    class FakeContext:
+        def __init__(self, names):
+            self.names = names
+
+        def cookies(self):
+            return [{"name": n, "value": "x", "domain": ".facebook.com"} for n in self.names]
+
+    def status(self, names, url="https://www.facebook.com/", form=0):
+        from ffi import login
+
+        return login.live_status(self.FakeContext(names), self.FakePage(url, form))
+
+    def test_logged_in(self):
+        result = self.status(["c_user", "xs", "datr"])
+        self.assertEqual(result["state"], "logged_in")
+
+    def test_facebook_removed_cookies(self):
+        # Trường hợp thật: Facebook xoá c_user/xs ngay khi tải trang.
+        result = self.status(["datr", "fr"])
+        self.assertEqual(result["state"], "logged_out")
+        self.assertFalse(result["has_c_user"])
+
+    def test_login_form_means_logged_out(self):
+        self.assertEqual(self.status(["c_user", "xs"], form=1)["state"], "logged_out")
+
+    def test_checkpoint(self):
+        result = self.status(["c_user", "xs"], url="https://www.facebook.com/checkpoint/123")
+        self.assertEqual(result["state"], "checkpoint")
+
+    def test_public_result_has_no_cookie_values(self):
+        from ffi import login
+
+        public = login._public(self.status(["c_user", "xs"]))
+        self.assertNotIn("cookies", public)
+
+
+
+class SessionLostTests(unittest.TestCase):
+    def test_detects_removed_login_cookies(self):
+        from collectors.friends_collector import session_lost
+
+        self.assertEqual(session_lost([{"name": "datr"}, {"name": "fr"}]), ["c_user", "xs"])
+        self.assertEqual(session_lost([{"name": "c_user"}, {"name": "xs"}]), [])
+
+
 if __name__ == "__main__":
     unittest.main()

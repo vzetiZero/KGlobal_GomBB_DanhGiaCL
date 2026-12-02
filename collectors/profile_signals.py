@@ -190,6 +190,22 @@ def _wait_for_profile(page, timeout_ms: int = 20000) -> str:
     return body
 
 
+def read_profile(page, user_id: str, url: str = "", delay_ms: int = 1200) -> dict:
+    """Mở một hồ sơ trong ``page`` và đọc chỉ số hiển thị. Không raise; lỗi ghi vào row."""
+    target = url or f"https://www.facebook.com/profile.php?id={user_id}"
+    row = {"id": user_id, "url": target, "http": None, "final_url": ""}
+    try:
+        response = page.goto(target, wait_until="domcontentloaded", timeout=45000)
+        row["http"] = response.status if response else None
+        body = _wait_for_profile(page, timeout_ms=max(6000, delay_ms * 4))
+        row["final_url"] = page.url
+        row.update(extract_signals(body))
+        row["error"] = ""
+    except Exception as exc:
+        row["error"] = type(exc).__name__
+    return row
+
+
 def enrich(profile_urls: Iterable[tuple[str, str]], state: dict, limit: int = 40,
            delay_ms: int = 1200, on_progress=None, headless: bool = False,
            on_found: Callable[[dict, int], None] | None = None,
@@ -219,18 +235,7 @@ def enrich(profile_urls: Iterable[tuple[str, str]], state: dict, limit: int = 40
                 if control is not None and not control.checkpoint():
                     status("Đã dừng đọc chỉ số theo yêu cầu")
                     break
-                target = url or f"https://www.facebook.com/profile.php?id={user_id}"
-                row = {"id": user_id, "url": target, "http": None, "final_url": ""}
-                try:
-                    response = page.goto(target, wait_until="domcontentloaded", timeout=45000)
-                    row["http"] = response.status if response else None
-                    body = _wait_for_profile(page, timeout_ms=max(6000, delay_ms * 4))
-                    row["final_url"] = page.url
-                    signals = extract_signals(body)
-                    row.update(signals)
-                    row["error"] = ""
-                except Exception as exc:
-                    row["error"] = type(exc).__name__
+                row = read_profile(page, user_id, url, delay_ms)
                 results.append(row)
                 if on_progress:
                     on_progress(index + 1, row)
